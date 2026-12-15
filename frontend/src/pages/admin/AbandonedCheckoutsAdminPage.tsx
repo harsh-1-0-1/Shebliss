@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Mail, MessageCircle } from 'lucide-react';
-import { useAbandonedCheckouts } from '@/hooks/useAdmin';
+import { ArrowLeft, BellRing, CheckCircle2, Loader2, Mail, MessageCircle } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { useAbandonedCheckouts, useSendAbandonedReminder } from '@/hooks/useAdmin';
+import { getApiErrorDetail } from '@/lib/apiError';
 import { customerName, formatDateTime, formatMoney } from '@/components/admin/orderUi';
 import type { Order } from '@/types';
 
@@ -18,6 +20,17 @@ function whatsappLink(order: Order): string | null {
 export default function AbandonedCheckoutsAdminPage() {
   const [page, setPage] = useState(1);
   const { data, isLoading } = useAbandonedCheckouts(page);
+  const remind = useSendAbandonedReminder();
+
+  async function sendReminder(order: Order) {
+    if (order.reminder_sent_at && !confirm('A reminder was already sent. Send another one?')) return;
+    try {
+      await remind.mutateAsync(order.id);
+      toast.success('Reminder email sent');
+    } catch (err) {
+      toast.error(getApiErrorDetail(err, 'Could not send the reminder'));
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -25,7 +38,10 @@ export default function AbandonedCheckoutsAdminPage() {
         <Link to="/admin/orders" className="p-1.5 mt-0.5 rounded-lg hover:bg-gray-200 text-gray-500"><ArrowLeft size={18} /></Link>
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-gray-900">Abandoned checkouts</h1>
-          <p className="text-xs text-gray-500 mt-0.5">Customers who started an online payment but didn't finish it. Reach out to help them complete the order.</p>
+          <p className="text-xs text-gray-500 mt-0.5">
+            Customers who started an online payment but didn't finish it. Automatic reminder emails can be turned on in{' '}
+            <Link to="/admin/settings" className="text-primary hover:underline">Settings → Emails</Link>.
+          </p>
         </div>
       </div>
 
@@ -43,6 +59,11 @@ export default function AbandonedCheckoutsAdminPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold text-gray-900 text-sm">{customerName(o)}</span>
                     <span className="text-[11px] text-gray-400">#{o.id} · {formatDateTime(o.created_at)}</span>
+                    {o.reminder_sent_at && (
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 inline-flex items-center gap-1">
+                        <CheckCircle2 size={11} /> Reminder sent {formatDateTime(o.reminder_sent_at)}
+                      </span>
+                    )}
                     {o.payment_status === 'failed' && (
                       <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200">Payment failed</span>
                     )}
@@ -57,6 +78,16 @@ export default function AbandonedCheckoutsAdminPage() {
                     <a href={wa} target="_blank" rel="noopener noreferrer" className="px-3 py-1.5 border rounded-lg text-xs font-semibold text-green-700 flex items-center gap-1 hover:bg-green-50">
                       <MessageCircle size={13} /> WhatsApp
                     </a>
+                  )}
+                  {o.user?.email && (
+                    <button
+                      onClick={() => sendReminder(o)}
+                      disabled={remind.isPending && remind.variables === o.id}
+                      className="px-3 py-1.5 border rounded-lg text-xs font-semibold text-primary flex items-center gap-1 hover:bg-primary/5 disabled:opacity-50"
+                    >
+                      {remind.isPending && remind.variables === o.id ? <Loader2 size={13} className="animate-spin" /> : <BellRing size={13} />}
+                      Send reminder
+                    </button>
                   )}
                   {o.user?.email && (
                     <a href={`mailto:${o.user.email}`} className="px-3 py-1.5 border rounded-lg text-xs font-semibold text-gray-700 flex items-center gap-1 hover:bg-gray-50">

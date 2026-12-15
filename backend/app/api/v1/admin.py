@@ -22,6 +22,7 @@ from app.schemas.admin import (
     StockUpdate,
     StockUpdateResult,
 )
+from app.schemas.newsletter import NewsletterListResponse
 from app.schemas.order import (
     AdminOrderResponse,
     OrderFulfilRequest,
@@ -38,6 +39,8 @@ from app.services import (
     admin_review_service,
     admin_service,
     email_service,
+    newsletter_service,
+    reminder_service,
 )
 from app.services.settings_service import LOW_STOCK_THRESHOLD
 
@@ -541,3 +544,49 @@ async def update_customer(
         raise HTTPException(status_code=404, detail="Customer not found")
     found = await admin_customer_service.get_customer(db, user_id)
     return _customer_detail(*found)
+
+
+@router.post("/abandoned-checkouts/{order_id}/remind", response_model=OrderResponse)
+async def send_abandoned_reminder(
+    order_id: int,
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        order = await reminder_service.send_order_reminder(db, order_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    return await admin_order_service.get_order(db, order_id)
+
+
+@router.get("/newsletter", response_model=NewsletterListResponse)
+async def list_newsletter_subscribers(
+    search: str | None = Query(None, max_length=100),
+    status: Literal["all", "subscribed", "unsubscribed"] = Query("subscribed"),
+    page: int = Query(1, ge=1),
+    limit: int = Query(50, ge=1, le=200),
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    items, total, active = await newsletter_service.list_subscribers(
+        db, search=search, status=status, page=page, limit=limit
+    )
+    return {
+        "items": items,
+        "total": total,
+        "page": page,
+        "pages": math.ceil(total / limit) if total else 0,
+        "active_total": active,
+    }
+
+
+@router.get("/newsletter/export")
+async def export_newsletter_subscribers(
+    search: str | None = Query(None, max_length=100),
+    status: Literal["all", "subscribed", "unsubscribed"] = Query("subscribed"),
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    return _csv_response(await newsletter_service.export_csv(db, search=search, status=status), "newsletter")

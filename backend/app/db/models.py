@@ -147,6 +147,9 @@ class Cart(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     user_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("users.id"), nullable=True)
     session_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=True)
+    reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     user: Mapped["User | None"] = relationship(back_populates="cart")
     items: Mapped[list["CartItem"]] = relationship(back_populates="cart", cascade="all, delete-orphan")
@@ -198,7 +201,9 @@ class Order(Base):
     address_id: Mapped[int] = mapped_column(Integer, ForeignKey("addresses.id"), nullable=False)
     coupon_code: Mapped[str | None] = mapped_column(String(50), nullable=True)
     discount_amount: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    discount_lines: Mapped[list | None] = mapped_column(JSON, nullable=True)
     subtotal: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     courier: Mapped[str | None] = mapped_column(String(100), nullable=True)
     tracking_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
     tracking_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
@@ -423,7 +428,16 @@ class Coupon(Base):
     __tablename__ = "coupons"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    code: Mapped[str] = mapped_column(String(50), unique=True, index=True, nullable=False)
+    code: Mapped[str | None] = mapped_column(String(50), unique=True, index=True, nullable=True)
+    title: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    method: Mapped[str] = mapped_column(String(20), nullable=False, default="code")
+    kind: Mapped[str] = mapped_column(String(20), nullable=False, default="amount")
+    scope: Mapped[str] = mapped_column(String(20), nullable=False, default="order")
+    scope_ids: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    once_per_customer: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    combinable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    buy_quantity: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    get_quantity: Mapped[int | None] = mapped_column(Integer, nullable=True)
     discount_type: Mapped[CouponType] = mapped_column(
         Enum(CouponType, values_callable=lambda e: [m.value for m in e]),
         nullable=False,
@@ -437,6 +451,29 @@ class Coupon(Base):
     valid_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class CouponRedemption(Base):
+    __tablename__ = "coupon_redemptions"
+    __table_args__ = (Index("ix_coupon_redemptions_coupon_user", "coupon_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    coupon_id: Mapped[int] = mapped_column(Integer, ForeignKey("coupons.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    order_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("orders.id", ondelete="SET NULL"), nullable=True)
+    amount: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class NewsletterSubscriber(Base):
+    __tablename__ = "newsletter_subscribers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
+    source: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    token: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    subscribed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    unsubscribed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class StoreSettings(Base):
@@ -464,6 +501,8 @@ class StoreSettings(Base):
     # Notifications
     notify_new_order: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notify_low_stock: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    abandoned_cart_reminders_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    abandoned_cart_delay_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=4)
 
     # SEO
     meta_title: Mapped[str] = mapped_column(String(255), nullable=False, default="")

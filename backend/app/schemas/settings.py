@@ -14,6 +14,8 @@ class StoreSettingsOut(BaseModel):
     flat_shipping_rate: int
     notify_new_order: bool
     notify_low_stock: bool
+    abandoned_cart_reminders_enabled: bool = False
+    abandoned_cart_delay_hours: int = 4
     meta_title: str
     meta_description: str
     primary_color: str
@@ -33,6 +35,8 @@ class StoreSettingsUpdate(BaseModel):
     flat_shipping_rate: int | None = Field(None, ge=0)
     notify_new_order: bool | None = None
     notify_low_stock: bool | None = None
+    abandoned_cart_reminders_enabled: bool | None = None
+    abandoned_cart_delay_hours: int | None = Field(None, ge=1, le=168)
     meta_title: str | None = Field(None, max_length=255)
     meta_description: str | None = None
     primary_color: str | None = Field(None, max_length=20)

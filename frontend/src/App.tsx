@@ -39,6 +39,7 @@ import UsersAdminPage from '@/pages/admin/UsersAdminPage';
 import CustomerDetailAdminPage from '@/pages/admin/CustomerDetailAdminPage';
 import InventoryAdminPage from '@/pages/admin/InventoryAdminPage';
 import ReviewsAdminPage from '@/pages/admin/ReviewsAdminPage';
+import NewsletterAdminPage from '@/pages/admin/NewsletterAdminPage';
 import BannersAdminPage from '@/pages/admin/BannersAdminPage';
 import BlogAdminPage from '@/pages/admin/BlogAdminPage';
 import StoriesAdminPage from '@/pages/admin/StoriesAdminPage';
@@ -148,6 +149,7 @@ export default function App() {
                 <Route path="blog" element={<BlogAdminPage />} />
                 <Route path="corporate" element={<CorporateAdminPage />} />
                 <Route path="coupons" element={<CouponsAdminPage />} />
+                <Route path="newsletter" element={<NewsletterAdminPage />} />
                 <Route path="damage-claims" element={<DamageClaimsAdminPage />} />
                 <Route path="settings" element={<SettingsAdminPage />} />
               </Route>

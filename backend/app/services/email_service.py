@@ -637,3 +637,59 @@ async def send_low_stock_alert(db: AsyncSession, order_id: int) -> None:
     except Exception as exc:
         logger.error("Low stock alert failed for order {}: {}", order.id, exc)
 
+
+
+def _reminder_html(name: str, items: list[tuple[str, int]], link: str) -> str:
+    rows = "".join(
+        f'<li style="margin:4px 0;">{html.escape(item)} &times; {qty}</li>' for item, qty in items
+    )
+    button = (
+        f'<p style="margin:22px 0;"><a href="{html.escape(link)}" style="background:#1B4332;color:#ffffff;'
+        f'padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold;">Return to your cart</a></p>'
+        if link
+        else ""
+    )
+    return f"""<!doctype html>
+<html>
+  <body style="margin:0;background:#f6f7f4;font-family:Arial,sans-serif;color:#111827;">
+    <div style="max-width:680px;margin:0 auto;padding:24px;">
+      <div style="background:#1B4332;color:#ffffff;padding:22px;border-radius:10px 10px 0 0;">
+        <div style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#d8f3dc;">{html.escape(settings.APP_NAME)}</div>
+        <h1 style="margin:8px 0 0;font-size:22px;">You left something behind</h1>
+      </div>
+      <div style="background:#ffffff;padding:24px;border:1px solid #e5e7eb;border-top:0;border-radius:0 0 10px 10px;">
+        <p style="font-size:16px;line-height:1.5;margin:0 0 18px;">Hi {html.escape(name)},</p>
+        <p style="font-size:15px;line-height:1.6;margin:0 0 12px;">These items are still waiting in your cart:</p>
+        <ul style="font-size:15px;line-height:1.5;padding-left:18px;">{rows}</ul>
+        {button}
+        <p style="margin-top:22px;color:#6b7280;font-size:13px;">Questions? Just reply to this email.</p>
+      </div>
+    </div>
+  </body>
+</html>"""
+
+
+async def send_abandoned_cart_email(to_email: str, name: str, items: list[tuple[str, int]], link: str) -> bool:
+    if not _smtp_configured():
+        logger.info("Abandoned cart email skipped: SMTP settings are not configured.")
+        return False
+    lines = "\n".join(f"- {item} x {qty}" for item, qty in items)
+    text_body = f"""Hi {name},
+
+These items are still waiting in your cart:
+{lines}
+
+{f"Return to your cart: {link}" if link else ""}
+"""
+    try:
+        await asyncio.to_thread(
+            _send_email_sync,
+            to_email,
+            f"You left something in your {settings.APP_NAME} cart",
+            text_body,
+            _reminder_html(name, items, link),
+        )
+    except Exception as exc:
+        logger.error("Abandoned cart email failed for {}: {}", to_email, exc)
+        return False
+    return True

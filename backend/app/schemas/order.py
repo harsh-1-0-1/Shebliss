@@ -98,6 +98,8 @@ class OrderResponse(BaseModel):
     tracking_url: str | None = None
     shipped_at: datetime | None = None
     delivered_at: datetime | None = None
+    discount_lines: list[dict] | None = None
+    reminder_sent_at: datetime | None = None
     user: OrderUserResponse | None = None
     address: OrderAddressResponse | None = None
     items: list[OrderItemResponse] = []

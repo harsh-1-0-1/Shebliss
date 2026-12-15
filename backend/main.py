@@ -19,7 +19,7 @@ from app.api.middleware import CloudFrontGateMiddleware, StaticAwareGZipMiddlewa
 from app.api.v1.router import api_router
 from app.core.config import settings
 from app.core.rate_limit import limiter
-from app.core.tasks import cleanup_abandoned_orders
+from app.core.tasks import cleanup_abandoned_orders, send_abandoned_cart_reminders
 from app.utils.image_upload import CACHE_CONTROL_IMMUTABLE, ImageStorageUnavailableError
 from app.utils.redis import close_redis, init_redis
 from app.utils.variant_pricing import StockMapMissingError
@@ -32,15 +32,17 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
 
     # Start background tasks
     cleanup_task = asyncio.create_task(cleanup_abandoned_orders())
+    reminder_task = asyncio.create_task(send_abandoned_cart_reminders())
 
     yield
 
     logger.info("Shutting down {}", settings.APP_NAME)
-    cleanup_task.cancel()
-    try:
-        await cleanup_task
-    except asyncio.CancelledError:
-        pass
+    for task in (cleanup_task, reminder_task):
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
     await close_redis()
 

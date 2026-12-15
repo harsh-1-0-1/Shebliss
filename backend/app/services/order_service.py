@@ -20,8 +20,8 @@ from app.db.models import (
     Refund,
 )
 from app.schemas.order import DirectCheckoutItem
+from app.services import coupon_service
 from app.services.cart_service import options_key, resolve_variant_details
-from app.services.coupon_service import apply_coupon
 
 
 async def _create_razorpay_order(
@@ -201,11 +201,14 @@ async def checkout(
     total_amount = round(total_amount, 2)
     subtotal = total_amount
 
-    discount_amount = 0.0
-    used_coupon_code: str | None = None
-    if coupon_code:
-        used_coupon_code, discount_amount = await apply_coupon(db, coupon_code, subtotal)
-        total_amount = round(max(subtotal - discount_amount, 0.0), 2)
+    outcome = await coupon_service.evaluate(
+        db,
+        await coupon_service.lines_from_order_items(db, order_items_data),
+        coupon_code=coupon_code,
+        user_id=user_id,
+    )
+    discount_amount = outcome.discount_total
+    total_amount = round(max(subtotal - discount_amount, 0.0), 2)
 
     order = Order(
         user_id=user_id,
@@ -213,7 +216,8 @@ async def checkout(
         total_amount=total_amount,
         subtotal=subtotal,
         discount_amount=discount_amount,
-        coupon_code=used_coupon_code,
+        coupon_code=outcome.label,
+        discount_lines=coupon_service.outcome_lines(outcome) or None,
         payment_method=payment_method,
         payment_status=PaymentStatus.PENDING,
         address_id=address_id,
@@ -224,6 +228,7 @@ async def checkout(
     for oi_data in order_items_data:
         db.add(OrderItem(order_id=order.id, **oi_data))
     await db.flush()
+    await coupon_service.redeem(db, outcome, user_id, order.id)
 
     if payment_method == "cod":
         for ci in list(cart.items):
@@ -275,11 +280,14 @@ async def direct_checkout(
     subtotal = round(total_amount, 2)
     total_amount = subtotal
 
-    discount_amount = 0.0
-    used_coupon_code: str | None = None
-    if coupon_code:
-        used_coupon_code, discount_amount = await apply_coupon(db, coupon_code, subtotal)
-        total_amount = round(max(subtotal - discount_amount, 0.0), 2)
+    outcome = await coupon_service.evaluate(
+        db,
+        await coupon_service.lines_from_order_items(db, order_items_data),
+        coupon_code=coupon_code,
+        user_id=user_id,
+    )
+    discount_amount = outcome.discount_total
+    total_amount = round(max(subtotal - discount_amount, 0.0), 2)
 
     order = Order(
         user_id=user_id,
@@ -287,7 +295,8 @@ async def direct_checkout(
         total_amount=total_amount,
         subtotal=subtotal,
         discount_amount=discount_amount,
-        coupon_code=used_coupon_code,
+        coupon_code=outcome.label,
+        discount_lines=coupon_service.outcome_lines(outcome) or None,
         payment_method=payment_method,
         payment_status=PaymentStatus.PENDING,
         address_id=address_id,
@@ -298,6 +307,7 @@ async def direct_checkout(
     for oi_data in order_items_data:
         db.add(OrderItem(order_id=order.id, **oi_data))
     await db.flush()
+    await coupon_service.redeem(db, outcome, user_id, order.id)
 
     razorpay_data = None
     if payment_method == "razorpay":

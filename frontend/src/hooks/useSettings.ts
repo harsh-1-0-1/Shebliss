@@ -12,6 +12,8 @@ export interface StoreSettings {
   flat_shipping_rate: number;
   notify_new_order: boolean;
   notify_low_stock: boolean;
+  abandoned_cart_reminders_enabled: boolean;
+  abandoned_cart_delay_hours: number;
   meta_title: string;
   meta_description: string;
   primary_color: string;

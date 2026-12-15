@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { Home, Inbox, Tag, Users, Percent, LayoutTemplate, Settings } from 'lucide-react';
+import { Home, Inbox, Tag, Users, Percent, LayoutTemplate, Megaphone, Settings } from 'lucide-react';
 import type { AdminCounts } from '@/hooks/useAdmin';
 
 export interface AdminNavChild {
@@ -49,6 +49,13 @@ export const ADMIN_NAV: AdminNavItem[] = [
     match: ['/admin/users', '/admin/customers', '/admin/corporate'],
     children: [{ to: '/admin/corporate', label: 'Corporate inquiries', badge: 'new_inquiries' }],
   },
+  {
+    to: '/admin/newsletter',
+    label: 'Marketing',
+    icon: Megaphone,
+    match: ['/admin/newsletter'],
+    children: [{ to: '/admin/newsletter', label: 'Newsletter' }],
+  },
   { to: '/admin/coupons', label: 'Discounts', icon: Percent },
   {
     to: '/admin/banners',
@@ -79,7 +86,8 @@ export const ADMIN_PAGE_SHORTCUTS: { to: string; label: string; keywords: string
   { to: '/admin/reviews', label: 'Reviews', keywords: 'reviews ratings moderation approve' },
   { to: '/admin/users', label: 'Customers', keywords: 'customers users accounts' },
   { to: '/admin/corporate', label: 'Corporate inquiries', keywords: 'corporate gifting inquiries b2b' },
-  { to: '/admin/coupons', label: 'Discounts', keywords: 'discounts coupons codes' },
+  { to: '/admin/coupons', label: 'Discounts', keywords: 'discounts coupons codes automatic buy get free shipping' },
+  { to: '/admin/newsletter', label: 'Newsletter', keywords: 'marketing newsletter subscribers email list' },
   { to: '/admin/banners', label: 'Banners', keywords: 'content banners hero homepage' },
   { to: '/admin/stories', label: 'Stories', keywords: 'content stories videos' },
   { to: '/admin/testimonials', label: 'Testimonials', keywords: 'content testimonials' },

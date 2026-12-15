@@ -9,6 +9,7 @@ import uuid
 
 from app.db.models import Order, OrderItem, OrderStatus, PaymentStatus
 from app.db.session import async_session_factory
+from app.services import reminder_service
 from app.services.order_service import restore_item_stock
 from app.utils.redis import redis_client
 
@@ -148,3 +149,62 @@ async def cleanup_abandoned_orders():
         except Exception as e:
             logger.error("Error in abandoned order cleanup task: {}", e)
             await asyncio.sleep(10)  # Backoff on error
+
+
+async def send_abandoned_cart_reminders():
+    while True:
+        try:
+            await asyncio.sleep(900)
+
+            lock_acquired = False
+            lock_token = str(uuid.uuid4())
+            lock_key = "lock:abandoned_cart_reminders"
+            lock_expiry = 120
+
+            if redis_client:
+                try:
+                    lock_acquired = await redis_client.set(lock_key, lock_token, ex=lock_expiry, nx=True)
+                    if not lock_acquired:
+                        continue
+                except Exception as e:
+                    logger.warning("Redis lock acquisition failed: {}", e)
+
+            extend_task = None
+            stop_extend = asyncio.Event()
+            if lock_acquired and redis_client:
+                extend_task = asyncio.create_task(_extend_lock(lock_key, lock_token, lock_expiry, stop_extend))
+
+            try:
+                async with async_session_factory() as db:
+                    async with db.begin():
+                        sent = await reminder_service.run_reminders(db)
+                if sent["carts"] or sent["orders"]:
+                    logger.info("Abandoned cart reminders sent: {} carts, {} orders", sent["carts"], sent["orders"])
+            finally:
+                if extend_task:
+                    stop_extend.set()
+                    extend_task.cancel()
+                    try:
+                        await extend_task
+                    except asyncio.CancelledError:
+                        pass
+
+                if lock_acquired and redis_client:
+                    try:
+                        lua_release = """
+                        if redis.call('get', KEYS[1]) == ARGV[1] then
+                            return redis.call('del', KEYS[1])
+                        else
+                            return 0
+                        end
+                        """
+                        await redis_client.eval(lua_release, 1, lock_key, lock_token)
+                    except Exception as e:
+                        logger.warning("Failed to release Redis lock: {}", e)
+
+        except asyncio.CancelledError:
+            logger.info("Abandoned cart reminder task cancelled.")
+            break
+        except Exception as e:
+            logger.error("Error in abandoned cart reminder task: {}", e)
+            await asyncio.sleep(10)

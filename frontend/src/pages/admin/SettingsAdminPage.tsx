@@ -228,6 +228,32 @@ function SettingsForm({
                   </div>
                   <Toggle value={form.notify_low_stock} onChange={(v) => set('notify_low_stock', v)} />
                 </div>
+                <div className="flex items-center justify-between py-1.5 border-t">
+                  <div>
+                    <p className="text-xs font-semibold text-gray-800">Abandoned Cart Reminders</p>
+                    <p className="text-[10px] text-gray-400">Email signed-in customers once when they leave items in their cart or don't finish paying.</p>
+                  </div>
+                  <Toggle
+                    value={form.abandoned_cart_reminders_enabled}
+                    onChange={(v) => set('abandoned_cart_reminders_enabled', v)}
+                  />
+                </div>
+                {form.abandoned_cart_reminders_enabled && (
+                  <div className="flex items-center justify-between py-1.5 pl-3 border-l-2 border-primary/20">
+                    <div>
+                      <p className="text-xs font-semibold text-gray-800">Send after (hours)</p>
+                      <p className="text-[10px] text-gray-400">How long a cart or unpaid order sits before the reminder goes out (1–168).</p>
+                    </div>
+                    <input
+                      type="number"
+                      min={1}
+                      max={168}
+                      value={form.abandoned_cart_delay_hours}
+                      onChange={(e) => set('abandoned_cart_delay_hours', Math.min(168, Math.max(1, Number(e.target.value) || 1)))}
+                      className="w-20 border rounded-lg px-2 py-1 text-xs text-right"
+                    />
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -374,6 +400,8 @@ export default function SettingsAdminPage() {
           flat_shipping_rate:      saved.flat_shipping_rate,
           notify_new_order:        saved.notify_new_order,
           notify_low_stock:        saved.notify_low_stock,
+          abandoned_cart_reminders_enabled: saved.abandoned_cart_reminders_enabled,
+          abandoned_cart_delay_hours: saved.abandoned_cart_delay_hours,
           meta_title:              saved.meta_title,
           meta_description:        saved.meta_description,
           primary_color:           saved.primary_color,

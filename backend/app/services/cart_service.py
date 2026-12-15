@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 
 from loguru import logger
 from sqlalchemy import select
@@ -338,6 +339,12 @@ def build_cart_response(cart: Cart) -> CartResponse:
     )
 
 
+def touch_cart(cart: Cart, *, new_session: bool = False) -> None:
+    cart.updated_at = datetime.now(timezone.utc)
+    if new_session:
+        cart.reminder_sent_at = None
+
+
 async def add_item(
     db: AsyncSession, cart: Cart, product_id: int, quantity: int,
     selected_options: dict | list | None = None,
@@ -356,6 +363,7 @@ async def add_item(
     
     # For comparison, use the normalized format
     desired_options_key = options_key(normalized_options)
+    touch_cart(cart, new_session=not cart.items)
 
     for item in cart.items:
         if item.product_id == product_id and options_key(item.selected_options) == desired_options_key:
@@ -384,6 +392,7 @@ async def update_item(db: AsyncSession, cart: Cart, item_id: int, quantity: int)
     if not item:
         raise ValueError("Cart item not found")
 
+    touch_cart(cart)
     if quantity == 0:
         cart.items.remove(item)
         await db.delete(item)
@@ -403,6 +412,7 @@ async def remove_item(db: AsyncSession, cart: Cart, item_id: int) -> Cart:
     item = next((i for i in cart.items if i.id == item_id), None)
     if not item:
         return await _load_cart(db, cart)
+    touch_cart(cart)
     cart.items.remove(item)
     await db.delete(item)
     await db.flush()
@@ -443,6 +453,7 @@ async def merge_guest_cart(db: AsyncSession, user_id: int, session_id: str) -> C
                 selected_options=normalize_selected_options(guest_item.selected_options),
             ))
 
+    touch_cart(user_cart, new_session=not user_cart.items)
     await db.delete(guest_cart)
     await db.flush()
     logger.info("Merged guest cart session_id={} into user_id={}", session_id, user_id)

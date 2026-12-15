@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Loader2 } from 'lucide-react';
+import toast from 'react-hot-toast';
+import api from '@/lib/api';
 import { APP_NAME } from '@/lib/branding';
 import { useAuthStore } from '@/store/authStore';
 import { useCategories } from '@/hooks/useCategories';
@@ -60,6 +62,7 @@ export default function Footer() {
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [subscribed, setSubscribed] = useState(false);
+  const [subscribing, setSubscribing] = useState(false);
   const { data: categories = [] } = useCategories();
   const collectionLinks = sortByMenuOrder(categories).slice(0, 6).map((c) => ({ label: c.name, to: categoryLink(c) }));
   const columns = collectionLinks.length > 0
@@ -71,9 +74,20 @@ export default function Footer() {
     else openAuthModal();
   }
 
-  function handleSubscribe(e: React.FormEvent) {
+  async function handleSubscribe(e: React.FormEvent) {
     e.preventDefault();
-    if (email.trim()) { setSubscribed(true); setEmail(''); }
+    if (!email.trim()) return;
+    setSubscribing(true);
+    try {
+      await api.post('/newsletter/subscribe', { email: email.trim(), source: 'footer' });
+      setSubscribed(true);
+      setEmail('');
+    } catch (err) {
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      toast.error(status === 422 ? 'Please enter a valid email address' : 'Could not subscribe right now. Please try again.');
+    } finally {
+      setSubscribing(false);
+    }
   }
 
   return (
@@ -97,8 +111,8 @@ export default function Footer() {
                 className="flex-1 px-4 py-3 bg-white/8 border border-white/15 text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-[#C6A15E] transition-colors"
                 style={{ backgroundColor: 'rgba(255,255,255,0.06)' }}
               />
-              <button type="submit" className="px-5 py-3 bg-rust text-bone text-xs font-semibold tracking-[0.12em] uppercase hover:bg-[#a84326] transition-colors flex items-center gap-1.5 whitespace-nowrap">
-                Subscribe <ArrowRight size={13} />
+              <button type="submit" disabled={subscribing} className="px-5 py-3 bg-rust text-bone text-xs font-semibold tracking-[0.12em] uppercase hover:bg-[#a84326] transition-colors flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60">
+                Subscribe {subscribing ? <Loader2 size={13} className="animate-spin" /> : <ArrowRight size={13} />}
               </button>
             </form>
           )}

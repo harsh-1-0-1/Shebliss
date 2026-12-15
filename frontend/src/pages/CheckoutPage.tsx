@@ -7,6 +7,8 @@ import api from '@/lib/api';
 import { clearDirectCheckoutSession, readDirectCheckoutSession } from '@/lib/directCheckout';
 import type { CheckoutResponse } from '@/types';
 import { useCreateAddress } from '@/hooks/useAddresses';
+import { fetchDiscountQuote, useDiscountQuote } from '@/hooks/useDiscounts';
+import type { DiscountLine } from '@/hooks/useDiscounts';
 import { useAuthStore } from '@/store/authStore';
 import { useCartStore } from '@/store/cartStore';
 import { APP_NAME } from '@/lib/branding';
@@ -106,6 +108,7 @@ function OrderSummary({
   shipping,
   total,
   discount,
+  discountLines,
   couponCode,
   couponInput,
   couponApplying,
@@ -120,6 +123,7 @@ function OrderSummary({
   shipping: number;
   total: number;
   discount: number;
+  discountLines: DiscountLine[];
   couponCode: string | null;
   couponInput: string;
   couponApplying: boolean;
@@ -166,7 +170,9 @@ function OrderSummary({
       <div className="space-y-2 text-xs">
         <div className="flex justify-between"><span>Subtotal</span><span>{money(subtotal)}</span></div>
         <div className="flex justify-between"><span>Shipping</span><span className="text-right text-gray-500">{shipping === 0 ? 'Free' : money(shipping)}</span></div>
-        {discount > 0 && <div className="flex justify-between text-emerald-700"><span>Discount ({couponCode})</span><span>-{money(discount)}</span></div>}
+        {discountLines.filter((d) => d.amount > 0).map((d) => (
+          <div key={d.coupon_id} className="flex justify-between text-emerald-700"><span>{d.automatic ? d.label : `Discount (${d.code})`}</span><span>-{money(d.amount)}</span></div>
+        ))}
         <div className="flex justify-between border-t border-gray-200 pt-3 text-base font-bold text-gray-900"><span>Total</span><span><span className="mr-1.5 text-[11px] font-medium text-gray-500">INR</span>{money(total)}</span></div>
       </div>
     </div>
@@ -183,12 +189,13 @@ function OrderSummary({
   );
 }
 
-function DesktopSummary({ items, subtotal, shipping, total, discount, couponCode, couponInput, couponApplying, onCouponInputChange, onApplyCoupon, onRemoveCoupon }: {
+function DesktopSummary({ items, subtotal, shipping, total, discount, discountLines, couponCode, couponInput, couponApplying, onCouponInputChange, onApplyCoupon, onRemoveCoupon }: {
   items: CheckoutItem[];
   subtotal: number;
   shipping: number;
   total: number;
   discount: number;
+  discountLines: DiscountLine[];
   couponCode: string | null;
   couponInput: string;
   couponApplying: boolean;
@@ -231,7 +238,9 @@ function DesktopSummary({ items, subtotal, shipping, total, discount, couponCode
         <div className="space-y-2 text-xs">
           <div className="flex justify-between"><span>Subtotal</span><span>{money(subtotal)}</span></div>
           <div className="flex justify-between"><span>Shipping</span><span className="text-right text-gray-500">{shipping === 0 ? 'Free' : money(shipping)}</span></div>
-          {discount > 0 && <div className="flex justify-between text-emerald-700"><span>Discount ({couponCode})</span><span>-{money(discount)}</span></div>}
+          {discountLines.filter((d) => d.amount > 0).map((d) => (
+          <div key={d.coupon_id} className="flex justify-between text-emerald-700"><span>{d.automatic ? d.label : `Discount (${d.code})`}</span><span>-{money(d.amount)}</span></div>
+        ))}
           <div className="flex justify-between border-t border-gray-200 pt-3 text-base font-bold text-gray-900"><span>Total</span><span><span className="mr-1.5 text-[11px] font-medium text-gray-500">INR</span>{money(total)}</span></div>
         </div>
       </div>
@@ -255,7 +264,7 @@ export default function CheckoutPage() {
   const [billingMode, setBillingMode] = useState<'same' | 'different'>('same');
   const [paying, setPaying] = useState(false);
   const [couponInput, setCouponInput] = useState('');
-  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discount: number } | null>(null);
+  const [appliedCode, setAppliedCode] = useState<string | null>(null);
   const [couponApplying, setCouponApplying] = useState(false);
 
   const isBuyNow = new URLSearchParams(location.search).get('mode') === 'buy-now';
@@ -265,8 +274,12 @@ export default function CheckoutPage() {
   const directSession = useMemo(() => readDirectCheckoutSession(), [location.search]);
   const items: CheckoutItem[] = isBuyNow ? directSession?.items ?? [] : cart.items;
   const subtotal = items.reduce((sum, item) => sum + item.line_total, 0);
-  const shipping = subtotal >= 499 ? 0 : 49;
-  const total = Math.max(subtotal + shipping - (appliedCoupon?.discount ?? 0), 0);
+  const { data: quote } = useDiscountQuote(items, appliedCode);
+  const discountLines = quote?.discounts ?? [];
+  const discount = quote?.discount_total ?? 0;
+  const couponCode = quote?.code_applied ? appliedCode : null;
+  const shipping = quote?.free_shipping || subtotal >= 499 ? 0 : 49;
+  const total = Math.max(subtotal + shipping - discount, 0);
   const addressReady = Boolean(form.address && form.city && form.state && form.pincode && form.phone);
 
   useEffect(() => {
@@ -357,16 +370,18 @@ export default function CheckoutPage() {
     if (!code) return;
     setCouponApplying(true);
     try {
-      const { data } = await api.post<{ valid: boolean; discount: number; message?: string }>('/coupons/validate', {
-        code,
-        subtotal,
-      });
-      if (!data.valid) {
-        toast.error(data.message || 'Invalid coupon code');
+      const data = await fetchDiscountQuote(items, code);
+      if (data.code_error) {
+        toast.error(data.code_error);
         return;
       }
-      setAppliedCoupon({ code, discount: data.discount });
-      toast.success(`Coupon "${code}" applied! You save ${money(data.discount)}`);
+      if (!data.code_applied) {
+        toast.error(data.message || 'This code cannot be used with your current discount');
+        return;
+      }
+      setAppliedCode(code);
+      const saved = data.discounts.find((d) => d.code === code)?.amount ?? data.discount_total;
+      toast.success(`Coupon "${code}" applied! You save ${money(saved)}`);
     } catch {
       toast.error('Could not validate coupon. Please try again.');
     } finally {
@@ -375,7 +390,7 @@ export default function CheckoutPage() {
   }
 
   function removeCoupon() {
-    setAppliedCoupon(null);
+    setAppliedCode(null);
     setCouponInput('');
   }
 
@@ -416,7 +431,7 @@ export default function CheckoutPage() {
             selected_options: item.selected_options,
           })),
           payment_method: paymentMethod,
-          coupon_code: appliedCoupon?.code ?? null,
+          coupon_code: couponCode,
         });
         if (paymentMethod === 'cod') completeCodOrder(data.order_id);
         else await openRazorpay(data);
@@ -427,7 +442,7 @@ export default function CheckoutPage() {
           address_id: savedAddress.id,
           cart_id: currentCartId,
           payment_method: paymentMethod,
-          coupon_code: appliedCoupon?.code ?? null,
+          coupon_code: couponCode,
         });
         if (paymentMethod === 'cod') completeCodOrder(data.order_id);
         else await openRazorpay(data);
@@ -452,7 +467,7 @@ export default function CheckoutPage() {
         </Link>
       </header>
 
-      <OrderSummary items={items} subtotal={subtotal} shipping={shipping} total={total} discount={appliedCoupon?.discount ?? 0} couponCode={appliedCoupon?.code ?? null} couponInput={couponInput} couponApplying={couponApplying} onCouponInputChange={setCouponInput} onApplyCoupon={applyCoupon} onRemoveCoupon={removeCoupon} mobileOpen={summaryOpen} setMobileOpen={setSummaryOpen} />
+      <OrderSummary items={items} subtotal={subtotal} shipping={shipping} total={total} discount={discount} discountLines={discountLines} couponCode={couponCode} couponInput={couponInput} couponApplying={couponApplying} onCouponInputChange={setCouponInput} onApplyCoupon={applyCoupon} onRemoveCoupon={removeCoupon} mobileOpen={summaryOpen} setMobileOpen={setSummaryOpen} />
 
       <main className="mx-auto grid max-w-5xl lg:grid-cols-[minmax(0,1fr)_400px]">
         <form onSubmit={handlePay} className="px-4 py-6 sm:px-6 lg:pl-8 lg:pr-12 lg:py-8">
@@ -584,7 +599,7 @@ export default function CheckoutPage() {
         </form>
 
         <div className="hidden lg:block">
-          <DesktopSummary items={items} subtotal={subtotal} shipping={shipping} total={total} discount={appliedCoupon?.discount ?? 0} couponCode={appliedCoupon?.code ?? null} couponInput={couponInput} couponApplying={couponApplying} onCouponInputChange={setCouponInput} onApplyCoupon={applyCoupon} onRemoveCoupon={removeCoupon} />
+          <DesktopSummary items={items} subtotal={subtotal} shipping={shipping} total={total} discount={discount} discountLines={discountLines} couponCode={couponCode} couponInput={couponInput} couponApplying={couponApplying} onCouponInputChange={setCouponInput} onApplyCoupon={applyCoupon} onRemoveCoupon={removeCoupon} />
         </div>
       </main>
 

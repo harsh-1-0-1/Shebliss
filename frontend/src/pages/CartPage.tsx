@@ -5,6 +5,7 @@ import { useCartStore } from '@/store/cartStore';
 import { useCurrencyStore } from '@/store/currencyStore';
 import { formatSelectedOptions } from '@/lib/variantDisplay';
 import { useSuggestionTiles } from '@/hooks/useSuggestionTiles';
+import { useDiscountQuote } from '@/hooks/useDiscounts';
 import OptimizedImage from '@/components/common/OptimizedImage';
 
 function optLabel(item: ReturnType<typeof useCartStore.getState>['items'][number]) {
@@ -14,6 +15,7 @@ function optLabel(item: ReturnType<typeof useCartStore.getState>['items'][number
 
 export default function CartPage() {
   const { items, total, itemCount, updateItem, removeItem } = useCartStore();
+  const { data: quote } = useDiscountQuote(items);
   const { format } = useCurrencyStore();
   const suggestions = useSuggestionTiles(4);
 
@@ -66,8 +68,8 @@ export default function CartPage() {
     );
   }
 
-  const shipping = total >= 999 ? 0 : 99;
-  const grandTotal = total + shipping;
+  const shipping = quote?.free_shipping || total >= 999 ? 0 : 99;
+  const grandTotal = Math.max(total + shipping - (quote?.discount_total ?? 0), 0);
 
   return (
     <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-10 xl:px-14 py-8 sm:py-12" style={{ backgroundColor: '#F9F8F6' }}>
@@ -135,6 +137,9 @@ export default function CartPage() {
                 <span className={`font-medium ${shipping === 0 ? 'text-emerald-600' : 'text-[#1A1A1A]'}`}>{shipping === 0 ? 'Free' : format(shipping)}</span>
               </div>
               {shipping > 0 && <p className="text-[11px] text-[#767676]">Free shipping on orders above {format(999)}</p>}
+              {quote?.discounts.filter((d) => d.amount > 0).map((d) => (
+                <div key={d.coupon_id} className="flex justify-between text-emerald-700"><span>{d.label}</span><span className="font-medium">-{format(d.amount)}</span></div>
+              ))}
             </div>
             <div className="border-t border-[#F9F8F6] pt-3 flex justify-between">
               <span className="text-[14px] font-bold text-[#1A1A1A] font-body">Total</span>
@@ -160,6 +165,9 @@ export default function CartPage() {
           <div className="flex justify-between text-[13px] font-body"><span className="text-[#767676]">Shipping</span>
             <span className={shipping === 0 ? 'text-emerald-600' : ''}>{shipping === 0 ? 'Free' : format(shipping)}</span>
           </div>
+          {quote?.discounts.filter((d) => d.amount > 0).map((d) => (
+            <div key={d.coupon_id} className="flex justify-between text-[13px] font-body text-emerald-700"><span>{d.label}</span><span>-{format(d.amount)}</span></div>
+          ))}
           <div className="flex justify-between font-bold text-[15px] border-t border-[#F9F8F6] pt-2 font-body">
             <span>Total</span><span>{format(grandTotal)}</span>
           </div>

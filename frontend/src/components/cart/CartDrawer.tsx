@@ -5,6 +5,7 @@ import { useCartStore } from '@/store/cartStore';
 import { useCurrencyStore } from '@/store/currencyStore';
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
 import { useSuggestionTiles } from '@/hooks/useSuggestionTiles';
+import { useDiscountQuote } from '@/hooks/useDiscounts';
 import { formatSelectedOptions } from '@/lib/variantDisplay';
 import OptimizedImage from '@/components/common/OptimizedImage';
 
@@ -17,6 +18,7 @@ export default function CartDrawer() {
   const { isDrawerOpen, closeDrawer, items, total, itemCount, updateItem, removeItem } = useCartStore();
   const { format } = useCurrencyStore();
   const suggestions = useSuggestionTiles(4);
+  const { data: quote } = useDiscountQuote(isDrawerOpen ? items : []);
   useBodyScrollLock(isDrawerOpen);
   if (!isDrawerOpen) return null;
 
@@ -34,7 +36,7 @@ export default function CartDrawer() {
     catch { toast.error('Failed to remove'); }
   }
 
-  const shipping = total >= 999 ? 0 : 99;
+  const shipping = quote?.free_shipping || total >= 999 ? 0 : 99;
 
   return (
     <>
@@ -154,6 +156,12 @@ export default function CartDrawer() {
             {shipping > 0 && (
               <p className="text-[11px] text-[#767676] font-body">Free shipping on orders over {format(999)}</p>
             )}
+            {quote?.discounts.filter((d) => d.amount > 0).map((d) => (
+              <div key={d.coupon_id} className="flex justify-between text-[13px] font-body text-emerald-700">
+                <span>{d.label}</span>
+                <span className="font-semibold">-{format(d.amount)}</span>
+              </div>
+            ))}
             <Link to="/cart" onClick={closeDrawer}
               className="flex items-center justify-between w-full px-5 py-3.5 bg-[#1A1A1A] text-[#F9F8F6] text-[12px] font-bold tracking-[0.14em] uppercase hover:bg-[#2B2421] transition-colors group">
               <span>View Bag & Checkout</span>

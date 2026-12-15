@@ -245,6 +245,8 @@ export interface Order {
   tracking_url?: string | null;
   shipped_at?: string | null;
   delivered_at?: string | null;
+  discount_lines?: { coupon_id: number; label: string; code: string | null; amount: number; free_shipping: boolean; automatic: boolean }[] | null;
+  reminder_sent_at?: string | null;
   user: OrderUser | null;
   address: Address | null;
   items: OrderItem[];
@@ -435,6 +437,8 @@ export interface StoreSettings {
   flat_shipping_rate: number;
   notify_new_order: boolean;
   notify_low_stock: boolean;
+  abandoned_cart_reminders_enabled: boolean;
+  abandoned_cart_delay_hours: number;
   meta_title: string;
   meta_description: string;
   primary_color: string;

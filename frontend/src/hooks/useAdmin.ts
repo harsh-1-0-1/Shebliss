@@ -620,18 +620,36 @@ export function useDeleteBlogPost() {
   });
 }
 
-export interface Coupon {
-  id: number;
-  code: string;
+export type DiscountMethod = 'code' | 'automatic';
+export type DiscountKind = 'amount' | 'free_shipping' | 'bxgy';
+export type DiscountScope = 'order' | 'categories' | 'products';
+export type DiscountStatus = 'active' | 'scheduled' | 'expired' | 'disabled' | 'used_up';
+
+export interface DiscountInput {
+  code: string | null;
+  title: string | null;
+  method: DiscountMethod;
+  kind: DiscountKind;
   discount_type: 'percent' | 'fixed';
   value: number;
+  scope: DiscountScope;
+  scope_ids: number[] | null;
   min_order_amount: number;
-  max_discount_amount?: number | null;
-  usage_limit?: number | null;
-  times_used: number;
+  max_discount_amount: number | null;
+  usage_limit: number | null;
+  once_per_customer: boolean;
+  combinable: boolean;
+  buy_quantity: number | null;
+  get_quantity: number | null;
   is_active: boolean;
-  valid_from?: string | null;
-  valid_until?: string | null;
+  valid_from: string | null;
+  valid_until: string | null;
+}
+
+export interface Coupon extends DiscountInput {
+  id: number;
+  times_used: number;
+  status: DiscountStatus;
   created_at: string;
 }
 
@@ -648,18 +666,8 @@ export function useCoupons() {
 export function useCreateCoupon() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (body: {
-      code: string;
-      discount_type: 'percent' | 'fixed';
-      value: number;
-      min_order_amount: number;
-      max_discount_amount?: number | null;
-      usage_limit?: number | null;
-      is_active?: boolean;
-      valid_from?: string | null;
-      valid_until?: string | null;
-    }) => {
-      const { data } = await api.post('/admin/coupons', body);
+    mutationFn: async (body: DiscountInput) => {
+      const { data } = await api.post<Coupon>('/admin/coupons', body);
       return data;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'coupons'] }),
@@ -669,24 +677,8 @@ export function useCreateCoupon() {
 export function useUpdateCoupon() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({
-      id,
-      body,
-    }: {
-      id: number;
-      body: Partial<{
-        code: string;
-        discount_type: 'percent' | 'fixed';
-        value: number;
-        min_order_amount: number;
-        max_discount_amount: number | null;
-        usage_limit: number | null;
-        is_active: boolean;
-        valid_from: string | null;
-        valid_until: string | null;
-      }>;
-    }) => {
-      const { data } = await api.put(`/admin/coupons/${id}`, body);
+    mutationFn: async ({ id, body }: { id: number; body: Partial<DiscountInput> }) => {
+      const { data } = await api.put<Coupon>(`/admin/coupons/${id}`, body);
       return data;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'coupons'] }),
@@ -711,6 +703,44 @@ export function useToggleCoupon() {
       return data;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'coupons'] }),
+  });
+}
+
+export function useSendAbandonedReminder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (orderId: number) => {
+      const { data } = await api.post(`/admin/abandoned-checkouts/${orderId}/remind`);
+      return data;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'abandoned-checkouts'] }),
+  });
+}
+
+export interface NewsletterSubscriber {
+  id: number;
+  email: string;
+  source: string | null;
+  subscribed_at: string | null;
+  unsubscribed_at: string | null;
+}
+
+export type NewsletterStatus = 'all' | 'subscribed' | 'unsubscribed';
+
+export function useNewsletterSubscribers(params: { search?: string; status: NewsletterStatus; page: number }) {
+  return useQuery({
+    queryKey: ['admin', 'newsletter', params],
+    queryFn: async () => {
+      const { data } = await api.get<{
+        items: NewsletterSubscriber[];
+        total: number;
+        page: number;
+        pages: number;
+        active_total: number;
+      }>('/admin/newsletter', { params: cleanParams(params) });
+      return data;
+    },
+    placeholderData: (prev) => prev,
   });
 }
 
