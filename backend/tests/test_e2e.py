@@ -96,9 +96,9 @@ async def test_full_happy_path(client: AsyncClient, monkeypatch):
     razorpay_data = checkout_data["razorpay_order_data"]
     assert razorpay_data is not None
 
-    # Verify cart is now empty
-    empty_cart = await client.get("/api/v1/cart", headers=headers)
-    assert empty_cart.json()["item_count"] == 0
+    # Razorpay checkout keeps the cart until the payment is captured
+    pending_cart = await client.get("/api/v1/cart", headers=headers)
+    assert pending_cart.json()["item_count"] == 3
 
     # Verify stock decreased
     from app.db.models import Product
@@ -124,7 +124,7 @@ async def test_full_happy_path(client: AsyncClient, monkeypatch):
                     "amount": 89700,
                     "notes": {
                         "order_id": str(order_id),
-                        "source": "checkout",
+                        "source": "cart",
                     },
                 }
             }
@@ -155,6 +155,10 @@ async def test_full_happy_path(client: AsyncClient, monkeypatch):
     assert final_order.json()["status"] == "confirmed"
     assert final_order.json()["payment_status"] == "paid"
     assert final_order.json()["payment_id"] == razorpay_payment_id
+
+    # Cart is cleared once the payment is captured
+    empty_cart = await client.get("/api/v1/cart", headers=headers)
+    assert empty_cart.json()["item_count"] == 0
 
     # ── 10. Admin can see stats ───────────────────────────────
     stats_resp = await client.get(
