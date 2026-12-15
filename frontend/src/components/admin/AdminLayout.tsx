@@ -7,6 +7,7 @@ import { useAdminCounts, type AdminCounts } from '@/hooks/useAdmin';
 import { ADMIN_NAV, ADMIN_SETTINGS_NAV, isNavActive, type AdminNavItem } from './adminNav';
 import CommandPalette from './CommandPalette';
 import NotificationBell from './NotificationBell';
+import Spinner from '@/components/ui/Spinner';
 
 const MOBILE_TABS = ADMIN_NAV.slice(0, 3);
 
@@ -69,7 +70,7 @@ function NavLinks({ pathname, counts, onNavigate }: { pathname: string; counts?:
 }
 
 export default function AdminLayout() {
-  const { user } = useAuthStore();
+  const { user, isUserLoading } = useAuthStore();
   const { pathname } = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -90,13 +91,14 @@ export default function AdminLayout() {
     return () => window.removeEventListener('keydown', onKey);
   }, [isAdmin]);
 
+  if (!isAdmin && isUserLoading) return <Spinner className="py-32" />;
   if (!isAdmin) return <Navigate to="/" replace />;
 
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
   return (
     <div className="flex min-h-screen">
-      <aside className="w-60 shrink-0 bg-white border-r hidden md:flex flex-col self-start sticky top-[68px] h-[calc(100vh-68px)]">
+      <aside className="w-60 shrink-0 bg-white border-r hidden md:flex flex-col self-start sticky top-[68px] h-[calc(100vh-88px)]">
         <div className="px-4 py-3 border-b">
           <h2 className="font-bold text-primary text-sm uppercase tracking-wider">Admin Panel</h2>
           {user?.full_name && <p className="text-[11px] text-gray-500 truncate mt-0.5">{user.full_name}</p>}

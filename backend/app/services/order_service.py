@@ -12,6 +12,7 @@ from app.db.models import (
     Cart,
     CartItem,
     Order,
+    OrderEvent,
     OrderItem,
     OrderStatus,
     PaymentStatus,
@@ -76,7 +77,7 @@ async def _reserve_product_for_order(
     )
     combo_key = details.get("combo_key")
     variant_snapshot = details.get("variant_snapshot", [])
-    
+
     if combo_key:
         # Old format: Update stock in variants.stock map
         variants = product.variants or {}
@@ -89,13 +90,13 @@ async def _reserve_product_for_order(
         variants = product.variants or {}
         variant_groups = variants.get("variant_groups", [])
         selected_ids = details.get("selected_options", [])
-        
+
         for group in variant_groups:
             for option in group.get("options", []):
                 if option.get("id") in selected_ids:
                     current_stock = int(option.get("stock", 0))
                     option["stock"] = max(0, current_stock - quantity)
-        
+
         product.variants = variants
         flag_modified(product, "variants")
         # Recalculate stock_qty as: min over groups of (sum of option stocks in that group).
@@ -422,6 +423,7 @@ async def record_refund(
     order_id: int,
     refund_id: str,
     refund_amount_paise: int,
+    log_event: bool = True,
 ) -> Order | None:
     """
     Record a (potentially partial) refund for an order.
@@ -479,6 +481,12 @@ async def record_refund(
             order_id, order.partial_refund_amount, order.total_amount
         )
 
+    if log_event:
+        db.add(OrderEvent(
+            order_id=order_id,
+            kind="refund",
+            message=f"Refund of Rs. {actual_refund_amount:.2f} recorded from Razorpay ({refund_id})",
+        ))
     await db.flush()
     return order
 

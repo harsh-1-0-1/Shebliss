@@ -563,6 +563,10 @@ async def send_order_status_email(db: AsyncSession, order_id: int, new_status: s
 
     subject_tpl, message = ORDER_STATUS_EMAILS[new_status]
     subject = subject_tpl.format(id=order.id)
+    if new_status == "shipped" and order.tracking_number:
+        message += f" Courier: {order.courier or 'our delivery partner'}. Tracking number: {order.tracking_number}."
+        if order.tracking_url:
+            message += f" Track it here: {order.tracking_url}"
     text_body = f"""{settings.APP_NAME} Order #{order.id}
 
 Hi {order.user.full_name},

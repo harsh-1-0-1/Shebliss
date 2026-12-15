@@ -39,8 +39,8 @@ async def notify_new_order(db: AsyncSession, order_id: int) -> None:
         db,
         "order",
         f"New order #{order.id}",
-        f"{customer} · Rs. {order.total_amount:.2f} · {payment}",
-        f"/admin/orders?order={order.id}",
+        f"{customer} · ₹{order.total_amount:,.2f} · {payment}",
+        f"/admin/orders/{order.id}",
     )
 
     seen: set[int] = set()

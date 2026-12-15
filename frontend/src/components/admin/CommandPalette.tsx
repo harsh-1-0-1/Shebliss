@@ -56,7 +56,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
       group: 'Orders',
       label: `#${o.id} · ${o.customer ?? 'Customer'}`,
       sub: `₹${o.total_amount} · ${o.status} · ${o.payment_status}`,
-      to: `/admin/orders?order=${o.id}`,
+      to: `/admin/orders/${o.id}`,
       icon: 'order',
     }));
     const products = data.products.map<ResultItem>((p) => ({
@@ -146,7 +146,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
                   )}
                   <span className="min-w-0">
                     <span className="block text-sm text-gray-900 truncate">{item.label}</span>
-                    {item.sub && <span className="block text-[11px] text-gray-500 truncate capitalize">{item.sub}</span>}
+                    {item.sub && <span className="block text-[11px] text-gray-500 truncate">{item.sub}</span>}
                   </span>
                 </button>
               </div>

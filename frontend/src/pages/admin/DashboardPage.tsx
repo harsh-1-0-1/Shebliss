@@ -14,7 +14,7 @@ const STATUS_COLORS: Record<string, string> = {
 
 export default function DashboardPage() {
   const { data: stats, isLoading } = useAdminStats();
-  const { data: recentOrders } = useAdminOrders(undefined, 1);
+  const { data: recentOrders } = useAdminOrders({}, 1);
   const { data: counts } = useAdminCounts();
 
   if (isLoading) return <Spinner className="py-20" />;
@@ -85,7 +85,7 @@ export default function DashboardPage() {
       {counts && (
         <div className="flex flex-wrap gap-2">
           {([
-            ['Orders to fulfil', counts.orders_to_fulfil, '/admin/orders'],
+            ['Orders to fulfil', counts.orders_to_fulfil, '/admin/orders?status=to_fulfil'],
             ['COD to collect', counts.cod_to_collect, '/admin/orders'],
             ['Open damage claims', counts.open_damage_claims, '/admin/damage-claims'],
             ['New inquiries', counts.new_inquiries, '/admin/corporate'],

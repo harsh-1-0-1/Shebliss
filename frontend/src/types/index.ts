@@ -239,9 +239,35 @@ export interface Order {
   payment_status: string;
   address_id: number;
   created_at: string;
+  partial_refund_amount?: number;
+  courier?: string | null;
+  tracking_number?: string | null;
+  tracking_url?: string | null;
+  shipped_at?: string | null;
+  delivered_at?: string | null;
   user: OrderUser | null;
   address: Address | null;
   items: OrderItem[];
+}
+
+export interface OrderEvent {
+  id: number;
+  kind: string;
+  message: string;
+  actor: string | null;
+  created_at: string | null;
+}
+
+export interface OrderRefund {
+  id: number;
+  razorpay_refund_id: string;
+  amount: number;
+  created_at: string | null;
+}
+
+export interface AdminOrder extends Order {
+  events: OrderEvent[];
+  refunds: OrderRefund[];
 }
 
 export interface OrderListResponse {

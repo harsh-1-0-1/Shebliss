@@ -2,7 +2,6 @@ from datetime import datetime, timezone
 
 from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.db.models import (
     Address,
@@ -11,7 +10,6 @@ from app.db.models import (
     DamageClaimStatus,
     InquiryStatus,
     Order,
-    OrderItem,
     OrderStatus,
     PaymentStatus,
     Product,
@@ -19,7 +17,6 @@ from app.db.models import (
     ReviewStatus,
     User,
 )
-from app.services.order_service import restore_item_stock
 from app.services.settings_service import LOW_STOCK_THRESHOLD
 from app.utils.image_upload import resolve_image_url
 
@@ -79,75 +76,6 @@ async def get_stats(db: AsyncSession) -> dict:
         "orders_by_status": orders_by_status,
         "open_damage_claims": open_damage_claims,
     }
-
-
-async def list_orders(
-    db: AsyncSession,
-    status: str | None = None,
-    page: int = 1,
-    limit: int = 20,
-) -> tuple[list[Order], int]:
-    q = select(Order)
-    count_q = select(func.count()).select_from(Order)
-
-    if status:
-        try:
-            os = OrderStatus(status)
-        except ValueError:
-            os = None
-        if os:
-            q = q.where(Order.status == os)
-            count_q = count_q.where(Order.status == os)
-
-    total = (await db.execute(count_q)).scalar() or 0
-    offset = (page - 1) * limit
-    result = await db.execute(
-        q.options(
-            selectinload(Order.items).selectinload(OrderItem.product),
-            selectinload(Order.user),
-            selectinload(Order.address),
-        )
-        .order_by(Order.created_at.desc())
-        .offset(offset).limit(limit)
-    )
-    return list(result.scalars().all()), total
-
-
-async def get_order_status(db: AsyncSession, order_id: int) -> OrderStatus | None:
-    return (await db.execute(select(Order.status).where(Order.id == order_id))).scalar_one_or_none()
-
-
-class OrderStatusChangeError(ValueError):
-    pass
-
-
-async def update_order_status(db: AsyncSession, order_id: int, status: str) -> Order | None:
-    result = await db.execute(
-        select(Order).where(Order.id == order_id)
-        .options(
-            selectinload(Order.items).selectinload(OrderItem.product),
-            selectinload(Order.user),
-            selectinload(Order.address),
-        )
-    )
-    order = result.scalar_one_or_none()
-    if not order:
-        return None
-    try:
-        new_status = OrderStatus(status.lower())
-    except ValueError:
-        return None
-    if order.status == new_status:
-        return order
-    if order.status == OrderStatus.CANCELLED:
-        raise OrderStatusChangeError("A cancelled order cannot be reopened")
-    if new_status == OrderStatus.CANCELLED:
-        for item in order.items:
-            if item.product:
-                restore_item_stock(item.product, item)
-    order.status = new_status
-    await db.flush()
-    return order
 
 
 async def list_users(
@@ -234,17 +162,6 @@ async def get_counts(db: AsyncSession) -> dict:
     }
 
 
-async def get_order(db: AsyncSession, order_id: int) -> Order | None:
-    result = await db.execute(
-        select(Order).where(Order.id == order_id).options(
-            selectinload(Order.items).selectinload(OrderItem.product),
-            selectinload(Order.user),
-            selectinload(Order.address),
-        )
-    )
-    return result.scalar_one_or_none()
-
-
 async def search(db: AsyncSession, q: str, limit: int = 5) -> dict:
     term = q.strip().lstrip("#")
     pattern = f"%{term}%"
@@ -316,3 +233,7 @@ async def search(db: AsyncSession, q: str, limit: int = 5) -> dict:
         ],
     }
 
+
+
+async def get_order_status(db: AsyncSession, order_id: int) -> OrderStatus | None:
+    return (await db.execute(select(Order.status).where(Order.id == order_id))).scalar_one_or_none()

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
-import type { Order, ProductListResponse } from '@/types';
+import type { AdminOrder, OrderListResponse, ProductListResponse } from '@/types';
 
 interface AdminStats {
   total_products: number;
@@ -21,26 +21,100 @@ export function useAdminStats() {
     },  });
 }
 
-export function useAdminOrders(status?: string, page = 1) {
+export interface AdminOrderFilters {
+  status?: string;
+  search?: string;
+  payment_status?: string;
+  payment_method?: string;
+  date_from?: string;
+  date_to?: string;
+}
+
+function cleanParams(filters: object): Record<string, string | number> {
+  return Object.fromEntries(
+    Object.entries(filters).filter(([, v]) => v !== undefined && v !== null && v !== ''),
+  ) as Record<string, string | number>;
+}
+
+export function useAdminOrders(filters: AdminOrderFilters = {}, page = 1) {
   return useQuery({
-    queryKey: ['admin', 'orders', status, page],
+    queryKey: ['admin', 'orders', filters, page],
     queryFn: async () => {
-      const params: Record<string, string | number> = { page };
-      if (status) params.status = status;
-      const { data } = await api.get('/admin/orders', { params });
+      const { data } = await api.get<OrderListResponse>('/admin/orders', { params: { ...cleanParams(filters), page } });
       return data;
     },
   });
 }
 
-export function useUpdateOrderStatus() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, status }: { id: number; status: string }) => {
-      const { data } = await api.put(`/admin/orders/${id}/status`, { status });
+export async function downloadOrdersCsv(filters: AdminOrderFilters) {
+  const { data, headers } = await api.get<Blob>('/admin/orders/export', {
+    params: cleanParams(filters),
+    responseType: 'blob',
+  });
+  const match = /filename="([^"]+)"/.exec(String(headers['content-disposition'] ?? ''));
+  const url = URL.createObjectURL(data);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = match?.[1] ?? 'orders.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function useAbandonedCheckouts(page = 1) {
+  return useQuery({
+    queryKey: ['admin', 'abandoned-checkouts', page],
+    queryFn: async () => {
+      const { data } = await api.get<OrderListResponse>('/admin/abandoned-checkouts', { params: { page } });
       return data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin'] }),
+  });
+}
+
+function useOrderAction<V>(request: (vars: V) => Promise<AdminOrder>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: request,
+    onSuccess: (order) => {
+      qc.setQueryData(['admin', 'order', order.id], order);
+      qc.invalidateQueries({ queryKey: ['admin', 'orders'] });
+      qc.invalidateQueries({ queryKey: ['admin', 'counts'] });
+      qc.invalidateQueries({ queryKey: ['admin', 'stats'] });
+    },
+  });
+}
+
+export function useUpdateOrderStatus() {
+  return useOrderAction(async ({ id, status }: { id: number; status: string }) => {
+    const { data } = await api.put<AdminOrder>(`/admin/orders/${id}/status`, { status });
+    return data;
+  });
+}
+
+export function useFulfilOrder() {
+  return useOrderAction(async ({ id, ...body }: { id: number; courier: string; tracking_number: string; tracking_url?: string }) => {
+    const { data } = await api.post<AdminOrder>(`/admin/orders/${id}/fulfil`, body);
+    return data;
+  });
+}
+
+export function useMarkOrderPaid() {
+  return useOrderAction(async (id: number) => {
+    const { data } = await api.post<AdminOrder>(`/admin/orders/${id}/mark-paid`);
+    return data;
+  });
+}
+
+export function useRefundOrder() {
+  return useOrderAction(async ({ id, ...body }: { id: number; amount: number; reason?: string }) => {
+    const { data } = await api.post<AdminOrder>(`/admin/orders/${id}/refund`, body);
+    return data;
+  });
+}
+
+export function useAddOrderNote() {
+  return useOrderAction(async ({ id, note }: { id: number; note: string }) => {
+    const { data } = await api.post<AdminOrder>(`/admin/orders/${id}/notes`, { note });
+    return data;
   });
 }
 
@@ -446,7 +520,7 @@ export function useAdminOrder(id: number | null) {
   return useQuery({
     queryKey: ['admin', 'order', id],
     queryFn: async () => {
-      const { data } = await api.get<Order>(`/admin/orders/${id}`);
+      const { data } = await api.get<AdminOrder>(`/admin/orders/${id}`);
       return data;
     },
     enabled: id !== null,

@@ -173,3 +173,150 @@ async def test_admin_search(client: AsyncClient):
         "/api/v1/admin/search", params={"q": "x"}, headers=_auth(user_token.json()["access_token"])
     )
     assert forbidden.status_code == 403
+
+
+async def _set_order(order_id: int, **values) -> None:
+    from sqlalchemy import update
+
+    from app.db.models import Order
+
+    async with test_session_factory() as db:
+        await db.execute(update(Order).where(Order.id == order_id).values(**values))
+        await db.commit()
+
+
+async def test_fulfil_cod_order_records_tracking_and_timeline(client: AsyncClient, monkeypatch):
+    sent: list[str] = []
+
+    async def fake_send(db, order_id, status):
+        sent.append(status)
+
+    monkeypatch.setattr("app.services.email_service.send_order_status_email", fake_send)
+    admin = await _register_and_make_admin(client)
+    order_id, _, _ = await _place_cod_order(client, admin)
+
+    resp = await client.post(
+        f"/api/v1/admin/orders/{order_id}/fulfil",
+        json={"courier": "Delhivery", "tracking_number": "DL123", "tracking_url": "https://track.example/DL123"},
+        headers=_auth(admin),
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["status"] == "shipped"
+    assert body["tracking_number"] == "DL123"
+    assert body["shipped_at"]
+    assert body["events"][-1]["kind"] == "fulfilment"
+    assert sent == ["shipped"]
+
+    update = await client.post(
+        f"/api/v1/admin/orders/{order_id}/fulfil",
+        json={"courier": "Delhivery", "tracking_number": "DL999"},
+        headers=_auth(admin),
+    )
+    assert update.json()["tracking_number"] == "DL999"
+    assert sent == ["shipped"]
+
+    paid = await client.post(f"/api/v1/admin/orders/{order_id}/mark-paid", headers=_auth(admin))
+    assert paid.status_code == 200
+    assert paid.json()["payment_status"] == "paid"
+
+    note = await client.post(
+        f"/api/v1/admin/orders/{order_id}/notes", json={"note": "Gift wrap requested"}, headers=_auth(admin)
+    )
+    events = note.json()["events"]
+    assert [e["kind"] for e in events] == ["fulfilment", "fulfilment", "payment", "note"]
+    assert events[-1]["actor"] == "Admin User"
+
+    delivered = await client.put(
+        f"/api/v1/admin/orders/{order_id}/status", json={"status": "delivered"}, headers=_auth(admin)
+    )
+    assert delivered.json()["delivered_at"]
+    assert sent == ["shipped", "delivered"]
+
+
+async def test_fulfil_blocks_unpaid_online_order(client: AsyncClient):
+    admin = await _register_and_make_admin(client)
+    order_id, _, _ = await _place_cod_order(client, admin)
+    await _set_order(order_id, payment_method="razorpay")
+    resp = await client.post(
+        f"/api/v1/admin/orders/{order_id}/fulfil",
+        json={"courier": "Delhivery", "tracking_number": "X"},
+        headers=_auth(admin),
+    )
+    assert resp.status_code == 400
+
+
+async def test_refund_calls_razorpay_and_records(client: AsyncClient, monkeypatch):
+    from app.db.models import PaymentStatus
+
+    calls: list[tuple[str, int]] = []
+
+    async def fake_refund(payment_id, amount_paise, order_id):
+        calls.append((payment_id, amount_paise))
+        return {"id": f"rfnd_{len(calls)}", "amount": amount_paise}
+
+    monkeypatch.setattr("app.services.admin_order_service._create_razorpay_refund", fake_refund)
+    monkeypatch.setattr("app.core.config.settings.RAZORPAY_KEY_ID", "key")
+    monkeypatch.setattr("app.core.config.settings.RAZORPAY_KEY_SECRET", "secret")
+    admin = await _register_and_make_admin(client)
+    order_id, _, _ = await _place_cod_order(client, admin, quantity=1)
+    await _set_order(order_id, payment_method="razorpay", payment_status=PaymentStatus.PAID, payment_id="pay_1")
+
+    detail = (await client.get(f"/api/v1/admin/orders/{order_id}", headers=_auth(admin))).json()
+    total = detail["total_amount"]
+
+    too_much = await client.post(
+        f"/api/v1/admin/orders/{order_id}/refund", json={"amount": total + 1}, headers=_auth(admin)
+    )
+    assert too_much.status_code == 400
+    assert calls == []
+
+    partial = await client.post(
+        f"/api/v1/admin/orders/{order_id}/refund", json={"amount": 100, "reason": "Late"}, headers=_auth(admin)
+    )
+    assert partial.status_code == 200, partial.text
+    body = partial.json()
+    assert body["payment_status"] == "partially_refunded"
+    assert body["partial_refund_amount"] == 100
+    assert len(body["refunds"]) == 1
+    assert body["events"][-1]["kind"] == "refund"
+    assert calls == [("pay_1", 10000)]
+
+    rest = await client.post(
+        f"/api/v1/admin/orders/{order_id}/refund", json={"amount": round(total - 100, 2)}, headers=_auth(admin)
+    )
+    assert rest.json()["payment_status"] == "refunded"
+
+
+async def test_order_filters_export_and_abandoned(client: AsyncClient):
+    from datetime import datetime, timedelta, timezone
+
+    admin = await _register_and_make_admin(client)
+    order_id, _, _ = await _place_cod_order(client, admin)
+
+    to_fulfil = await client.get("/api/v1/admin/orders", params={"status": "to_fulfil"}, headers=_auth(admin))
+    assert [o["id"] for o in to_fulfil.json()["items"]] == [order_id]
+
+    by_phone = await client.get("/api/v1/admin/orders", params={"search": "Test User"}, headers=_auth(admin))
+    assert by_phone.json()["total"] == 1
+
+    online = await client.get("/api/v1/admin/orders", params={"payment_method": "razorpay"}, headers=_auth(admin))
+    assert online.json()["total"] == 0
+
+    future = await client.get("/api/v1/admin/orders", params={"date_from": "2099-01-01"}, headers=_auth(admin))
+    assert future.json()["total"] == 0
+
+    export = await client.get("/api/v1/admin/orders/export", headers=_auth(admin))
+    assert export.status_code == 200
+    assert export.headers["content-type"].startswith("text/csv")
+    lines = export.text.strip().splitlines()
+    assert lines[0].lstrip("﻿").startswith("Order,")
+    assert lines[1].startswith(f"{order_id},")
+
+    abandoned = (await client.get("/api/v1/admin/abandoned-checkouts", headers=_auth(admin))).json()
+    assert abandoned["total"] == 0
+    await _set_order(
+        order_id, payment_method="razorpay", created_at=datetime.now(timezone.utc) - timedelta(hours=2)
+    )
+    abandoned = (await client.get("/api/v1/admin/abandoned-checkouts", headers=_auth(admin))).json()
+    assert [o["id"] for o in abandoned["items"]] == [order_id]

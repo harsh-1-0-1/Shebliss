@@ -32,6 +32,9 @@ import DashboardPage from '@/pages/admin/DashboardPage';
 import ProductsAdminPage from '@/pages/admin/ProductsAdminPage';
 import CategoriesAdminPage from '@/pages/admin/CategoriesAdminPage';
 import OrdersAdminPage from '@/pages/admin/OrdersAdminPage';
+import OrderDetailAdminPage from '@/pages/admin/OrderDetailAdminPage';
+import OrderPrintPage from '@/pages/admin/OrderPrintPage';
+import AbandonedCheckoutsAdminPage from '@/pages/admin/AbandonedCheckoutsAdminPage';
 import UsersAdminPage from '@/pages/admin/UsersAdminPage';
 import BannersAdminPage from '@/pages/admin/BannersAdminPage';
 import BlogAdminPage from '@/pages/admin/BlogAdminPage';
@@ -103,6 +106,7 @@ export default function App() {
         />
         <ErrorBoundary>
           <Routes>
+            <Route path="/admin-print/orders/:id" element={<OrderPrintPage />} />
             <Route element={<Layout />}>
               <Route path="/" element={<HomePage />} />
               <Route path="/products" element={<ProductsPage />} />
@@ -129,6 +133,8 @@ export default function App() {
                 <Route path="products" element={<ProductsAdminPage />} />
                 <Route path="categories" element={<CategoriesAdminPage />} />
                 <Route path="orders" element={<OrdersAdminPage />} />
+                <Route path="orders/:id" element={<OrderDetailAdminPage />} />
+                <Route path="abandoned-checkouts" element={<AbandonedCheckoutsAdminPage />} />
                 <Route path="users" element={<UsersAdminPage />} />
                 <Route path="banners" element={<BannersAdminPage />} />
                 <Route path="stories" element={<StoriesAdminPage />} />

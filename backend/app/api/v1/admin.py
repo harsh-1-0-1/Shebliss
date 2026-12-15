@@ -1,6 +1,7 @@
 import math
+from datetime import date, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -8,8 +9,15 @@ from app.core.security import require_admin
 from app.db.models import User
 from app.db.session import get_db
 from app.schemas.admin import NotificationReadRequest
-from app.schemas.order import OrderResponse
-from app.services import admin_notification_service, admin_service, email_service
+from app.schemas.order import (
+    AdminOrderResponse,
+    OrderFulfilRequest,
+    OrderNoteRequest,
+    OrderRefundRequest,
+    OrderResponse,
+    OrderStatusUpdate,
+)
+from app.services import admin_notification_service, admin_order_service, admin_service, email_service
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -72,15 +80,37 @@ async def mark_notifications_read(
     await admin_notification_service.mark_read(db, body.ids)
 
 
+def _actor(admin: User) -> str:
+    return admin.full_name or admin.email
+
+
+def _order_filters(
+    status: str | None = Query(None),
+    search: str | None = Query(None, max_length=100),
+    payment_status: str | None = Query(None),
+    payment_method: str | None = Query(None),
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
+) -> dict:
+    return {
+        "status": status,
+        "search": search,
+        "payment_status": payment_status,
+        "payment_method": payment_method,
+        "date_from": date_from,
+        "date_to": date_to,
+    }
+
+
 @router.get("/orders")
 async def list_orders(
-    status: str | None = Query(None),
+    filters: dict = Depends(_order_filters),
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     _admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    orders, total = await admin_service.list_orders(db, status=status, page=page, limit=limit)
+    orders, total = await admin_order_service.list_orders(db, page=page, limit=limit, **filters)
     pages = math.ceil(total / limit) if total else 0
     return {
         "items": [OrderResponse.model_validate(o) for o in orders],
@@ -90,42 +120,132 @@ async def list_orders(
     }
 
 
-@router.get("/orders/{order_id}")
+@router.get("/orders/export")
+async def export_orders(
+    filters: dict = Depends(_order_filters),
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    content = await admin_order_service.export_orders_csv(db, **filters)
+    stamp = datetime.now(admin_order_service.IST).strftime("%Y%m%d-%H%M")
+    return Response(
+        content="\ufeff" + content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="orders-{stamp}.csv"'},
+    )
+
+
+@router.get("/abandoned-checkouts")
+async def list_abandoned_checkouts(
+    page: int = Query(1, ge=1),
+    limit: int = Query(20, ge=1, le=100),
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    orders, total = await admin_order_service.list_abandoned_checkouts(db, page=page, limit=limit)
+    pages = math.ceil(total / limit) if total else 0
+    return {
+        "items": [OrderResponse.model_validate(o) for o in orders],
+        "total": total,
+        "page": page,
+        "pages": pages,
+    }
+
+
+@router.get("/orders/{order_id}", response_model=AdminOrderResponse)
 async def get_order(
     order_id: int,
     _admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    order = await admin_service.get_order(db, order_id)
+    order = await admin_order_service.get_order(db, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
-    return OrderResponse.model_validate(order)
+    return order
 
 
-@router.put("/orders/{order_id}/status")
-async def update_order_status(
-    order_id: int,
-    body: dict,
-    _admin: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
-):
-    new_status = body.get("status")
-    if not new_status:
-        raise HTTPException(status_code=400, detail="status is required")
-    previous = await admin_service.get_order_status(db, order_id)
+async def _send_status_email(db: AsyncSession, order_id: int, status: str) -> None:
+    await db.commit()
     try:
-        order = await admin_service.update_order_status(db, order_id, new_status)
-    except admin_service.OrderStatusChangeError as exc:
+        await email_service.send_order_status_email(db, order_id, status)
+    except Exception as exc:
+        logger.exception("Order status email failed for order {}: {}", order_id, exc)
+
+
+async def _run_action(coro):
+    try:
+        order = await coro
+    except admin_order_service.OrderActionError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not order:
-        raise HTTPException(status_code=404, detail="Order not found or invalid status")
+        raise HTTPException(status_code=404, detail="Order not found")
+    return order
+
+
+@router.put("/orders/{order_id}/status", response_model=AdminOrderResponse)
+async def update_order_status(
+    order_id: int,
+    body: OrderStatusUpdate,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    previous = await admin_service.get_order_status(db, order_id)
+    order = await _run_action(admin_order_service.update_status(db, order_id, body.status, _actor(admin)))
     if previous != order.status:
-        await db.commit()
-        try:
-            await email_service.send_order_status_email(db, order.id, order.status.value)
-        except Exception as exc:
-            logger.exception("Order status email failed for order {}: {}", order.id, exc)
-    return OrderResponse.model_validate(order)
+        await _send_status_email(db, order.id, order.status.value)
+    return order
+
+
+@router.post("/orders/{order_id}/fulfil", response_model=AdminOrderResponse)
+async def fulfil_order(
+    order_id: int,
+    body: OrderFulfilRequest,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    previous = await admin_service.get_order_status(db, order_id)
+    order = await _run_action(
+        admin_order_service.fulfil(
+            db,
+            order_id,
+            courier=body.courier,
+            tracking_number=body.tracking_number,
+            tracking_url=body.tracking_url,
+            actor=_actor(admin),
+        )
+    )
+    if previous != order.status:
+        await _send_status_email(db, order.id, order.status.value)
+    return order
+
+
+@router.post("/orders/{order_id}/mark-paid", response_model=AdminOrderResponse)
+async def mark_order_paid(
+    order_id: int,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    return await _run_action(admin_order_service.mark_cod_paid(db, order_id, _actor(admin)))
+
+
+@router.post("/orders/{order_id}/refund", response_model=AdminOrderResponse)
+async def refund_order(
+    order_id: int,
+    body: OrderRefundRequest,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    return await _run_action(admin_order_service.refund(db, order_id, body.amount, body.reason, _actor(admin)))
+
+
+@router.post("/orders/{order_id}/notes", response_model=AdminOrderResponse)
+async def add_order_note(
+    order_id: int,
+    body: OrderNoteRequest,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    return await _run_action(admin_order_service.add_note(db, order_id, body.note, _actor(admin)))
 
 
 @router.get("/users")

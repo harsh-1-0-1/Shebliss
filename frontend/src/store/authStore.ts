@@ -6,6 +6,7 @@ interface AuthState {
   user: User | null;
   accessToken: string | null;
   isLoading: boolean;
+  isUserLoading: boolean;
   isAuthModalOpen: boolean;
   openAuthModal: () => void;
   closeAuthModal: () => void;
@@ -26,6 +27,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   accessToken: localStorage.getItem('access_token'),
   isLoading: false,
+  isUserLoading: !!localStorage.getItem('access_token'),
   isAuthModalOpen: false,
   isMaintenance: false,
   isMaintenanceLoading: true,
@@ -110,11 +112,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   fetchUser: async () => {
+    set({ isUserLoading: true });
     try {
       const { data } = await api.get<User>('/auth/me');
-      set({ user: data });
+      set({ user: data, isUserLoading: false });
     } catch {
-      set({ user: null });
+      set({ user: null, isUserLoading: false });
     }
   },
 

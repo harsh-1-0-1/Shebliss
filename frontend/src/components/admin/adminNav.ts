@@ -24,8 +24,11 @@ export const ADMIN_NAV: AdminNavItem[] = [
     label: 'Orders',
     icon: Inbox,
     badge: 'orders_to_fulfil',
-    match: ['/admin/orders', '/admin/damage-claims'],
-    children: [{ to: '/admin/damage-claims', label: 'Damage claims', badge: 'open_damage_claims' }],
+    match: ['/admin/orders', '/admin/abandoned-checkouts', '/admin/damage-claims'],
+    children: [
+      { to: '/admin/abandoned-checkouts', label: 'Abandoned checkouts' },
+      { to: '/admin/damage-claims', label: 'Damage claims', badge: 'open_damage_claims' },
+    ],
   },
   {
     to: '/admin/products',
@@ -61,6 +64,8 @@ export const ADMIN_SETTINGS_NAV: AdminNavItem = { to: '/admin/settings', label: 
 export const ADMIN_PAGE_SHORTCUTS: { to: string; label: string; keywords: string }[] = [
   { to: '/admin', label: 'Home', keywords: 'dashboard overview stats' },
   { to: '/admin/orders', label: 'Orders', keywords: 'orders fulfil shipping' },
+  { to: '/admin/orders?status=to_fulfil', label: 'Orders to fulfil', keywords: 'fulfil unfulfilled ship pack' },
+  { to: '/admin/abandoned-checkouts', label: 'Abandoned checkouts', keywords: 'abandoned checkouts carts unpaid' },
   { to: '/admin/damage-claims', label: 'Damage claims', keywords: 'claims damage returns' },
   { to: '/admin/products', label: 'Products', keywords: 'products catalog inventory stock' },
   { to: '/admin/products?low_stock=1', label: 'Low stock products', keywords: 'low stock inventory out' },
