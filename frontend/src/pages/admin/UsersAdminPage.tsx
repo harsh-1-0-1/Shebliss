@@ -1,15 +1,18 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAdminUsers, useUpdateAdminUser } from '@/hooks/useAdmin';
 import { useAuthStore } from '@/store/authStore';
-import { Shield, User as UserIcon, Lock, Unlock } from 'lucide-react';
+import { Shield, User as UserIcon, Lock, Unlock, Search } from 'lucide-react';
 import toast from 'react-hot-toast';
 import type { User } from '@/types';
 
 type AdminUser = User & { created_at?: string | null };
 
 export default function UsersAdminPage() {
+  const [searchParams] = useSearchParams();
   const [page, setPage] = useState(1);
-  const { data, isLoading } = useAdminUsers(page);
+  const [search, setSearch] = useState(() => searchParams.get('q') ?? '');
+  const { data, isLoading } = useAdminUsers(page, search);
   const currentUserId = useAuthStore((s) => s.user?.id);
   const updateUser = useUpdateAdminUser();
 
@@ -40,6 +43,16 @@ export default function UsersAdminPage() {
       <div>
         <h1 className="text-xl sm:text-2xl font-bold text-gray-900">User Directory</h1>
         <p className="text-xs text-gray-500 mt-0.5">Browse registered accounts, contact details, and administration access levels.</p>
+      </div>
+
+      <div className="relative w-full sm:max-w-xs">
+        <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+        <input
+          placeholder="Search by name, email or phone..."
+          value={search}
+          onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+          className="w-full pl-9 pr-4 py-2 text-xs border rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-primary-light"
+        />
       </div>
 
       {/* Role Descriptions Banner */}

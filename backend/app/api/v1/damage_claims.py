@@ -12,7 +12,7 @@ from app.schemas.damage_claim import (
     DamageClaimResponse,
     DamageClaimStatusUpdate,
 )
-from app.services import damage_claim_service, email_service, whatsapp_service
+from app.services import admin_notification_service, damage_claim_service, email_service, whatsapp_service
 
 router = APIRouter(prefix="/damage-claims", tags=["damage-claims"])
 
@@ -80,6 +80,19 @@ async def submit_claim(
         await db.commit()
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+    try:
+        await admin_notification_service.create(
+            db,
+            "damage_claim",
+            f"New damage claim {claim.ticket_id}",
+            f"Order #{claim.order_id} · {claim.issue_type.replace('_', ' ')}",
+            "/admin/damage-claims",
+        )
+        await db.commit()
+    except Exception as exc:
+        await db.rollback()
+        logger.error("Admin notification failed for claim {}: {}", claim.ticket_id, exc)
 
     # Fire-and-forget notifications — never block the response
     try:

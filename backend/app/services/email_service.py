@@ -12,6 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.db.models import Order, OrderItem
+from app.services import settings_service
 
 
 def _smtp_configured() -> bool:
@@ -240,7 +241,8 @@ async def send_order_emails(db: AsyncSession, order_id: int) -> None:
     emails: list[tuple[str, str, bool]] = [
         (order.user.email, f"Your {settings.APP_NAME} order #{order.id}", False),
     ]
-    if settings.ADMIN_ORDER_EMAIL.strip():
+    store_settings = await settings_service.get_or_create_settings(db)
+    if settings.ADMIN_ORDER_EMAIL.strip() and store_settings.notify_new_order:
         emails.append((settings.ADMIN_ORDER_EMAIL, f"New order received: #{order.id}", True))
 
     for to_email, subject, for_admin in emails:
@@ -498,3 +500,136 @@ For questions, reply to this email with your ticket reference {claim.ticket_id}.
         logger.info("Damage claim status update email sent for claim {} status {}.", claim.ticket_id, new_status)
     except Exception as exc:
         logger.error("Damage claim status email failed for {} status {}: {}", claim.ticket_id, new_status, exc)
+
+
+ORDER_STATUS_EMAILS: dict[str, tuple[str, str]] = {
+    "shipped": (
+        "Your order #{id} has shipped",
+        "Good news! Your order has been handed over to our delivery partner and is on its way.",
+    ),
+    "delivered": (
+        "Your order #{id} has been delivered",
+        "Your order has been delivered. We hope you love it! If anything arrived damaged, you can raise a claim from your orders page.",
+    ),
+    "cancelled": (
+        "Your order #{id} has been cancelled",
+        "Your order has been cancelled. If you already paid online, the refund will reach your original payment method within 5-7 business days.",
+    ),
+}
+
+
+def _build_status_html(order: Order, heading: str, message: str) -> str:
+    return f"""<!doctype html>
+<html>
+  <body style="margin:0;background:#f6f7f4;font-family:Arial,sans-serif;color:#111827;">
+    <div style="max-width:680px;margin:0 auto;padding:24px;">
+      <div style="background:#1B4332;color:#ffffff;padding:22px;border-radius:10px 10px 0 0;">
+        <div style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#d8f3dc;">{html.escape(settings.APP_NAME)}</div>
+        <h1 style="margin:8px 0 0;font-size:22px;">{html.escape(heading)}</h1>
+      </div>
+      <div style="background:#ffffff;padding:24px;border:1px solid #e5e7eb;border-top:0;border-radius:0 0 10px 10px;">
+        <p style="font-size:16px;line-height:1.5;margin:0 0 18px;">Hi {html.escape(order.user.full_name)},</p>
+        <p style="font-size:15px;line-height:1.6;margin:0 0 18px;">{html.escape(message)}</p>
+        <h2 style="font-size:16px;margin:22px 0 10px;">Items</h2>
+        <table style="width:100%;border-collapse:collapse;border:1px solid #e5e7eb;">
+          <thead>
+            <tr style="background:#f3f4f6;">
+              <th style="padding:10px;text-align:left;">Product</th>
+              <th style="padding:10px;text-align:center;">Qty</th>
+              <th style="padding:10px;text-align:right;">Unit</th>
+              <th style="padding:10px;text-align:right;">Line total</th>
+            </tr>
+          </thead>
+          <tbody>{_item_rows_html(order)}</tbody>
+        </table>
+        <p style="margin-top:22px;color:#6b7280;font-size:13px;">For help, reply to this email with Order #{order.id}.</p>
+      </div>
+    </div>
+  </body>
+</html>"""
+
+
+async def send_order_status_email(db: AsyncSession, order_id: int, new_status: str) -> None:
+    if new_status not in ORDER_STATUS_EMAILS:
+        return
+    if not _smtp_configured():
+        logger.info("Order status email skipped: SMTP settings are not configured.")
+        return
+
+    order = await _load_order(db, order_id)
+    if not order:
+        logger.warning("Order status email skipped: order {} not found.", order_id)
+        return
+
+    subject_tpl, message = ORDER_STATUS_EMAILS[new_status]
+    subject = subject_tpl.format(id=order.id)
+    text_body = f"""{settings.APP_NAME} Order #{order.id}
+
+Hi {order.user.full_name},
+
+{message}
+
+Items
+{_item_rows_text(order)}
+
+For help, reply to this email with Order #{order.id}.
+"""
+    try:
+        await asyncio.to_thread(
+            _send_email_sync,
+            order.user.email,
+            subject,
+            text_body,
+            _build_status_html(order, subject, message),
+        )
+    except Exception as exc:
+        logger.error("Order status email failed for order {}: {}", order.id, exc)
+    else:
+        logger.info("Order status email ({}) sent for order {}.", new_status, order.id)
+
+
+async def send_low_stock_alert(db: AsyncSession, order_id: int) -> None:
+    if not _smtp_configured() or not settings.ADMIN_ORDER_EMAIL.strip():
+        return
+    store_settings = await settings_service.get_or_create_settings(db)
+    if not store_settings.notify_low_stock:
+        return
+
+    order = await _load_order(db, order_id)
+    if not order:
+        return
+
+    threshold = settings_service.LOW_STOCK_THRESHOLD
+    low: dict[int, tuple[str, int]] = {}
+    for item in order.items:
+        product = item.product
+        if product and product.is_active and product.stock_qty <= threshold:
+            low[product.id] = (product.name, product.stock_qty)
+    if not low:
+        return
+
+    lines = [f"- {name}: {qty} left" for name, qty in low.values()]
+    text_body = "These products are running low after order #{}:\n\n{}\n".format(order.id, "\n".join(lines))
+    rows = "".join(
+        f"<tr><td style=\"padding:8px;border-top:1px solid #e5e7eb;\">{html.escape(name)}</td>"
+        f"<td style=\"padding:8px;border-top:1px solid #e5e7eb;text-align:right;\">{qty}</td></tr>"
+        for name, qty in low.values()
+    )
+    html_body = (
+        "<!doctype html><html><body style=\"font-family:Arial,sans-serif;color:#111827;\">"
+        f"<h2>Low stock after order #{order.id}</h2>"
+        f"<table style=\"border-collapse:collapse;min-width:320px;\"><tr><th style=\"text-align:left;padding:8px;\">Product</th>"
+        f"<th style=\"text-align:right;padding:8px;\">Stock left</th></tr>{rows}</table>"
+        "</body></html>"
+    )
+    try:
+        await asyncio.to_thread(
+            _send_email_sync,
+            settings.ADMIN_ORDER_EMAIL,
+            f"Low stock alert: {len(low)} product(s)",
+            text_body,
+            html_body,
+        )
+    except Exception as exc:
+        logger.error("Low stock alert failed for order {}: {}", order.id, exc)
+

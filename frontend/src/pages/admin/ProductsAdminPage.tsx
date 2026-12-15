@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useForm, useFieldArray } from 'react-hook-form';
 import type { Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -14,12 +15,14 @@ import {
   Image as ImageIcon,
   AlertTriangle,
   Upload,
-  Loader2
+  Loader2,
+  RotateCcw,
+  EyeOff
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { useProduct, useProductRaw, useProducts } from '@/hooks/useProducts';
+import { useProduct, useProductRaw } from '@/hooks/useProducts';
 import { useCategories } from '@/hooks/useCategories';
-import { useDeleteProduct } from '@/hooks/useAdmin';
+import { useAdminProducts, useDeleteProduct, useSetProductActive } from '@/hooks/useAdmin';
 import api from '@/lib/api';
 import { getApiErrorDetail } from '@/lib/apiError';
 import { PLACEHOLDER_IMAGE } from '@/lib/branding';
@@ -1465,35 +1468,45 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
 }
 
 export default function ProductsAdminPage() {
-  const [search, setSearch] = useState('');
+  const [searchParams] = useSearchParams();
+  const [search, setSearch] = useState(() => searchParams.get('q') ?? '');
   const [page, setPage] = useState(1);
   const [showModal, setShowModal] = useState(false);
   const [showBulkImport, setShowBulkImport] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   
-  // Stock alert filter tab
-  const [activeTab, setActiveTab] = useState<'all' | 'low_stock'>('all');
-  
-  const { data, isLoading } = useProducts({ search: search || undefined, page, limit: 20 });
+  const [activeTab, setActiveTab] = useState<'all' | 'active' | 'inactive' | 'low_stock'>(() => (searchParams.get('low_stock') ? 'low_stock' : 'all'));
+
+  const { data, isLoading } = useAdminProducts({
+    search: search || undefined,
+    status: activeTab === 'active' || activeTab === 'inactive' ? activeTab : 'all',
+    max_stock: activeTab === 'low_stock' ? 5 : undefined,
+    page,
+    limit: 20,
+  });
   const deleteMutation = useDeleteProduct();
+  const activeMutation = useSetProductActive();
 
   async function handleDelete(id: number, name: string) {
-    if (!confirm(`Are you sure you want to delete "${name}"? This action cannot be undone.`)) return;
+    if (!confirm(`Hide "${name}" from the store? You can restore it later from the Hidden tab.`)) return;
     try {
       await deleteMutation.mutateAsync(id);
-      toast.success('Product deleted');
+      toast.success('Product hidden');
     } catch {
-      toast.error('Failed to delete product');
+      toast.error('Failed to hide product');
     }
   }
 
-  // Filter products by stock for inventory view
-  const displayedItems = data?.items?.filter(p => {
-    if (activeTab === 'low_stock') {
-      return p.stock_qty <= 5;
+  async function handleRestore(id: number) {
+    try {
+      await activeMutation.mutateAsync({ id, is_active: true });
+      toast.success('Product restored');
+    } catch {
+      toast.error('Failed to restore product');
     }
-    return true;
-  }) || [];
+  }
+
+  const displayedItems = data?.items ?? [];
 
   const getStockBadge = (qty: number) => {
     if (qty === 0) {
@@ -1549,17 +1562,24 @@ export default function ProductsAdminPage() {
       <div className="bg-white p-3 border rounded-xl flex flex-col md:flex-row gap-3 items-center justify-between">
         
         {/* Inventory alert tabs */}
-        <div className="flex gap-1 border-b md:border-b-0 pb-2 md:pb-0 w-full md:w-auto">
-          <button
-            onClick={() => { setActiveTab('all'); setPage(1); }}
-            className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
-              activeTab === 'all'
-                ? 'bg-primary/10 text-primary'
-                : 'text-gray-600 hover:bg-gray-100'
-            }`}
-          >
-            All Products
-          </button>
+        <div className="flex gap-1 border-b md:border-b-0 pb-2 md:pb-0 w-full md:w-auto overflow-x-auto">
+          {([
+            ['all', 'All Products'],
+            ['active', 'Active'],
+            ['inactive', 'Hidden'],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              onClick={() => { setActiveTab(key); setPage(1); }}
+              className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                activeTab === key
+                  ? 'bg-primary/10 text-primary'
+                  : 'text-gray-600 hover:bg-gray-100'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
           <button
             onClick={() => { setActiveTab('low_stock'); setPage(1); }}
             className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap ${
@@ -1647,13 +1667,23 @@ export default function ProductsAdminPage() {
                       >
                         <Edit2 size={15} />
                       </button>
-                      <button
-                        onClick={() => handleDelete(p.id, p.name)}
-                        className="p-1.5 text-red-400 hover:text-red-600 rounded-lg hover:bg-red-50 transition"
-                        title="Delete product"
-                      >
-                        <Trash2 size={15} />
-                      </button>
+                      {p.is_active ? (
+                        <button
+                          onClick={() => handleDelete(p.id, p.name)}
+                          className="p-1.5 text-red-400 hover:text-red-600 rounded-lg hover:bg-red-50 transition"
+                          title="Hide product"
+                        >
+                          <EyeOff size={15} />
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => handleRestore(p.id)}
+                          className="p-1.5 text-green-600 hover:text-green-700 rounded-lg hover:bg-green-50 transition"
+                          title="Restore product"
+                        >
+                          <RotateCcw size={15} />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -1692,9 +1722,15 @@ export default function ProductsAdminPage() {
                   <button onClick={() => { setEditingProduct(p); setShowModal(true); }} className="p-2 text-gray-500 hover:text-primary">
                     <Edit2 size={15} />
                   </button>
-                  <button onClick={() => handleDelete(p.id, p.name)} className="p-2 text-red-400 hover:text-red-600">
-                    <Trash2 size={15} />
-                  </button>
+                  {p.is_active ? (
+                    <button onClick={() => handleDelete(p.id, p.name)} className="p-2 text-red-400 hover:text-red-600" title="Hide product">
+                      <EyeOff size={15} />
+                    </button>
+                  ) : (
+                    <button onClick={() => handleRestore(p.id)} className="p-2 text-green-600 hover:text-green-700" title="Restore product">
+                      <RotateCcw size={15} />
+                    </button>
+                  )}
                 </div>
                 <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${p.is_active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
                   {p.is_active ? 'Active' : 'Hidden'}

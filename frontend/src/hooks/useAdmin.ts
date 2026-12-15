@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
+import type { Order, ProductListResponse } from '@/types';
 
 interface AdminStats {
   total_products: number;
@@ -8,6 +9,7 @@ interface AdminStats {
   revenue_today: number;
   revenue_month: number;
   orders_by_status: Record<string, number>;
+  open_damage_claims: number;
 }
 
 export function useAdminStats() {
@@ -42,11 +44,13 @@ export function useUpdateOrderStatus() {
   });
 }
 
-export function useAdminUsers(page = 1) {
+export function useAdminUsers(page = 1, search = '') {
   return useQuery({
-    queryKey: ['admin', 'users', page],
+    queryKey: ['admin', 'users', page, search],
     queryFn: async () => {
-      const { data } = await api.get('/admin/users', { params: { page } });
+      const params: Record<string, string | number> = { page };
+      if (search.trim()) params.search = search.trim();
+      const { data } = await api.get('/admin/users', { params });
       return data;
     },
   });
@@ -105,6 +109,40 @@ export function useCreateProduct() {
       const { data } = await api.post('/products', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
+      return data;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['products'] }),
+  });
+}
+
+export type AdminProductStatus = 'all' | 'active' | 'inactive';
+
+export interface AdminProductFilters {
+  search?: string;
+  status?: AdminProductStatus;
+  max_stock?: number;
+  page?: number;
+  limit?: number;
+}
+
+export function useAdminProducts(filters: AdminProductFilters) {
+  return useQuery({
+    queryKey: ['products', 'admin', filters],
+    queryFn: async () => {
+      const params = Object.fromEntries(
+        Object.entries(filters).filter(([, v]) => v !== undefined && v !== ''),
+      );
+      const { data } = await api.get<ProductListResponse>('/products/admin', { params });
+      return data;
+    },
+  });
+}
+
+export function useSetProductActive() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, is_active }: { id: number; is_active: boolean }) => {
+      const { data } = await api.patch(`/products/${id}/active`, { is_active });
       return data;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['products'] }),
@@ -331,5 +369,86 @@ export function useToggleCoupon() {
       return data;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'coupons'] }),
+  });
+}
+
+export interface AdminCounts {
+  orders_to_fulfil: number;
+  cod_to_collect: number;
+  open_damage_claims: number;
+  new_inquiries: number;
+  pending_reviews: number;
+  low_stock_products: number;
+}
+
+export function useAdminCounts() {
+  return useQuery({
+    queryKey: ['admin', 'counts'],
+    queryFn: async () => {
+      const { data } = await api.get<AdminCounts>('/admin/counts');
+      return data;
+    },
+    refetchInterval: 60_000,
+  });
+}
+
+export interface AdminSearchResults {
+  orders: { id: number; customer: string | null; total_amount: number; status: string; payment_status: string; created_at: string | null }[];
+  products: { id: number; name: string; slug: string; price: number; stock_qty: number; is_active: boolean; image: string | null }[];
+  customers: { id: number; full_name: string; email: string; phone: string | null }[];
+}
+
+export function useAdminSearch(q: string) {
+  const term = q.trim();
+  return useQuery({
+    queryKey: ['admin', 'search', term],
+    queryFn: async () => {
+      const { data } = await api.get<AdminSearchResults>('/admin/search', { params: { q: term } });
+      return data;
+    },
+    enabled: term.length >= 2,
+    staleTime: 30_000,
+  });
+}
+
+export interface AdminNotification {
+  id: number;
+  kind: 'order' | 'low_stock' | 'damage_claim' | 'inquiry' | 'review' | string;
+  title: string;
+  body: string | null;
+  link: string | null;
+  is_read: boolean;
+  created_at: string | null;
+}
+
+export function useAdminNotifications() {
+  return useQuery({
+    queryKey: ['admin', 'notifications'],
+    queryFn: async () => {
+      const { data } = await api.get<{ items: AdminNotification[]; unread: number }>('/admin/notifications');
+      return data;
+    },
+    refetchInterval: 60_000,
+  });
+}
+
+export function useMarkNotificationsRead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (ids?: number[]) => {
+      await api.post('/admin/notifications/read', { ids: ids ?? null });
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'notifications'] }),
+  });
+}
+
+export function useAdminOrder(id: number | null) {
+  return useQuery({
+    queryKey: ['admin', 'order', id],
+    queryFn: async () => {
+      const { data } = await api.get<Order>(`/admin/orders/${id}`);
+      return data;
+    },
+    enabled: id !== null,
   });
 }

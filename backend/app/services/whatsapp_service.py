@@ -8,6 +8,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.db.models import Order, OrderItem
+from app.services import settings_service
 
 
 def _normalize_phone_number(phone: str) -> str:
@@ -40,6 +41,10 @@ def _build_item_summary(order: Order) -> str:
 async def send_new_order_notification(db: AsyncSession, order_id: int) -> None:
     if not _notifications_configured():
         logger.info("WhatsApp order notification skipped: WhatsApp settings are not configured.")
+        return
+    store_settings = await settings_service.get_or_create_settings(db)
+    if not store_settings.notify_new_order:
+        logger.info("WhatsApp order notification skipped: new-order alerts are turned off.")
         return
 
     result = await db.execute(
@@ -153,7 +158,7 @@ async def send_damage_claim_notification(db: AsyncSession, claim_id: int) -> Non
                     "type": "body",
                     "parameters": [
                         {"type": "text", "text": claim.ticket_id},
-                        {"type": "text", "text": f"Damage Claim"},
+                        {"type": "text", "text": "Damage Claim"},
                         {"type": "text", "text": claim.user.full_name},
                         {"type": "text", "text": claim.user.email},
                         {"type": "text", "text": f"Order #{claim.order_id} | {claim.issue_type}"},

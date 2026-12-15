@@ -1,10 +1,12 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { X, ShoppingBag, Truck, User, MapPin, ArrowRight, HelpCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { useAdminOrders, useUpdateOrderStatus } from '@/hooks/useAdmin';
+import { useAdminOrder, useAdminOrders, useUpdateOrderStatus } from '@/hooks/useAdmin';
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
 import type { Order } from '@/types';
 import { formatSelectedOptions } from '@/lib/variantDisplay';
+import { getApiErrorDetail } from '@/lib/apiError';
 
 const STATUSES = ['', 'pending', 'confirmed', 'shipped', 'delivered', 'cancelled'];
 const STATUS_LABELS: Record<string, string> = {
@@ -28,7 +30,7 @@ const STEP_DESCRIPTIONS: Record<string, string> = {
   confirmed: 'Payment received. Order is prepared for packing and warehouse dispatch.',
   shipped: 'Handed over to courier. Delivery is in progress. Customer received tracking link.',
   delivered: 'Courier successfully delivered the package to the customer address.',
-  cancelled: 'Order has been voided. If payment was made, initiate refund in gateway.',
+  cancelled: 'Order is voided and stock goes back to inventory. A cancelled order cannot be reopened. If payment was made, initiate the refund in Razorpay.',
 };
 
 function paymentLabel(order: Order) {
@@ -55,8 +57,8 @@ function OrderDrawer({ order, onClose }: { order: Order; onClose: () => void }) 
       await mutation.mutateAsync({ id: order.id, status: newStatus });
       toast.success('Order status updated!');
       onClose();
-    } catch {
-      toast.error('Failed to update status. Please try again.');
+    } catch (err) {
+      toast.error(getApiErrorDetail(err, 'Failed to update status. Please try again.'));
     }
   }
 
@@ -210,6 +212,7 @@ function OrderDrawer({ order, onClose }: { order: Order; onClose: () => void }) 
               <label className="text-xs font-semibold text-gray-700">Choose Status</label>
               <select
                 value={newStatus}
+                disabled={order.status === 'cancelled'}
                 onChange={(e) => setNewStatus(e.target.value)}
                 className="w-full px-3 py-2 text-xs border rounded-lg focus:outline-none focus:ring-1 focus:ring-primary"
               >
@@ -225,8 +228,8 @@ function OrderDrawer({ order, onClose }: { order: Order; onClose: () => void }) 
               <div>
                 <p className="font-semibold text-gray-700">What does this do?</p>
                 <p className="mt-0.5">{STEP_DESCRIPTIONS[newStatus] || 'Select a status above to view workflow descriptions.'}</p>
-                {newStatus === 'shipped' && (
-                  <p className="font-semibold text-primary mt-1">📢 Customer gets automated email with shipping status details.</p>
+                {['shipped', 'delivered', 'cancelled'].includes(newStatus) && (
+                  <p className="font-semibold text-primary mt-1">The customer gets an email about this change.</p>
                 )}
               </div>
             </div>
@@ -249,6 +252,15 @@ export default function OrdersAdminPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedOrderId = Number(searchParams.get('order')) || null;
+  const { data: linkedOrder } = useAdminOrder(linkedOrderId);
+  const drawerOrder = selectedOrder ?? (linkedOrderId ? linkedOrder ?? null : null);
+
+  function closeDrawer() {
+    setSelectedOrder(null);
+    if (linkedOrderId) setSearchParams({}, { replace: true });
+  }
   const { data, isLoading } = useAdminOrders(statusFilter || undefined, page);
 
   return (
@@ -381,7 +393,7 @@ export default function OrdersAdminPage() {
         </div>
       )}
 
-      {selectedOrder && <OrderDrawer order={selectedOrder} onClose={() => setSelectedOrder(null)} />}
+      {drawerOrder && <OrderDrawer key={drawerOrder.id} order={drawerOrder} onClose={closeDrawer} />}
     </div>
   );
 }

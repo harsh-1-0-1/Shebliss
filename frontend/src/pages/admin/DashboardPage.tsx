@@ -1,5 +1,5 @@
-import { DollarSign, Package, ShoppingCart, Users, ArrowRight } from 'lucide-react';
-import { useAdminStats, useAdminOrders } from '@/hooks/useAdmin';
+import { DollarSign, Package, ShoppingCart, Users, ArrowRight, IndianRupee, ShieldAlert } from 'lucide-react';
+import { useAdminStats, useAdminOrders, useAdminCounts } from '@/hooks/useAdmin';
 import Spinner from '@/components/ui/Spinner';
 import { Link } from 'react-router-dom';
 import type { Order } from '@/types';
@@ -15,10 +15,18 @@ const STATUS_COLORS: Record<string, string> = {
 export default function DashboardPage() {
   const { data: stats, isLoading } = useAdminStats();
   const { data: recentOrders } = useAdminOrders(undefined, 1);
+  const { data: counts } = useAdminCounts();
 
   if (isLoading) return <Spinner className="py-20" />;
 
   const cards = [
+    {
+      label: 'Revenue (Today)',
+      value: `₹${stats?.revenue_today?.toLocaleString() ?? 0}`,
+      icon: IndianRupee,
+      color: 'bg-emerald-50 text-emerald-600 border-emerald-100',
+      description: 'Paid sales placed since midnight (UTC).'
+    },
     {
       label: 'Revenue (Month)',
       value: `₹${stats?.revenue_month?.toLocaleString() ?? 0}`,
@@ -47,6 +55,13 @@ export default function DashboardPage() {
       color: 'bg-amber-50 text-amber-600 border-amber-100',
       description: 'Registered client customer accounts.'
     },
+    {
+      label: 'Open Damage Claims',
+      value: stats?.open_damage_claims ?? 0,
+      icon: ShieldAlert,
+      color: 'bg-red-50 text-red-600 border-red-100',
+      description: 'Claims waiting for a decision or action.',
+    },
   ];
 
   return (
@@ -66,6 +81,29 @@ export default function DashboardPage() {
           <Package size={140} className="text-white" />
         </div>
       </div>
+
+      {counts && (
+        <div className="flex flex-wrap gap-2">
+          {([
+            ['Orders to fulfil', counts.orders_to_fulfil, '/admin/orders'],
+            ['COD to collect', counts.cod_to_collect, '/admin/orders'],
+            ['Open damage claims', counts.open_damage_claims, '/admin/damage-claims'],
+            ['New inquiries', counts.new_inquiries, '/admin/corporate'],
+            ['Low stock', counts.low_stock_products, '/admin/products?low_stock=1'],
+          ] as const)
+            .filter(([, n]) => n > 0)
+            .map(([label, n, to]) => (
+              <Link
+                key={label}
+                to={to}
+                className="flex items-center gap-2 px-3.5 py-2 bg-white border rounded-full text-xs font-semibold text-gray-800 hover:border-primary/40 hover:bg-primary/5 transition shadow-sm"
+              >
+                {label}
+                <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-gray-100 text-gray-700 text-[11px] flex items-center justify-center">{n}</span>
+              </Link>
+            ))}
+        </div>
+      )}
 
       {/* Quick Action Buttons */}
       <div className="bg-white rounded-xl border p-4 shadow-sm space-y-2">
@@ -105,7 +143,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
         {cards.map((c) => (
           <div key={c.label} className="bg-white rounded-xl border p-4 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between">
             <div>

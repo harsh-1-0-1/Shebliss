@@ -7,7 +7,7 @@ from app.core.security import get_current_active_user, get_optional_user
 from app.db.models import User
 from app.db.session import get_db
 from app.schemas.review import ReviewCreate, ReviewListResponse, ReviewResponse
-from app.services import review_service
+from app.services import admin_notification_service, product_service, review_service
 
 router = APIRouter(tags=["reviews"])
 
@@ -54,6 +54,14 @@ async def create_product_review(
         review = await review_service.create_or_update_review(db, product_id, user, payload)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    product = await product_service.get_product_by_id(db, product_id)
+    await admin_notification_service.create(
+        db,
+        "review",
+        f"New {review.rating}-star review",
+        f"{product.name if product else 'Product'}: {review.title or review.body or ''}"[:200],
+        f"/products/{product.slug}" if product else None,
+    )
     return review_service.to_review_response(review)
 
 

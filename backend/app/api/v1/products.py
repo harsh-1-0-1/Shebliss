@@ -1,6 +1,6 @@
 import asyncio
 import json
-from typing import Annotated, Optional
+from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from sqlalchemy.exc import IntegrityError
@@ -11,6 +11,7 @@ from app.core.security import require_admin
 from app.db.session import get_db
 from app.schemas.product import (
     FAQItem,
+    ProductActiveUpdate,
     ProductCreate,
     ProductListResponse,
     ProductResponse,
@@ -145,7 +146,7 @@ async def get_product_raw(
     product = await product_service.get_product_by_id(db, product_id)
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
-    
+
     return {
         "id": product.id,
         "name": product.name,
@@ -264,6 +265,49 @@ async def bulk_import(
         db, rows, zf, name_map, cat_map, ambiguous, embedded_by_row=embedded,
         row_start=row_start, row_limit=row_limit,
     )
+
+
+@router.get("/admin", response_model=ProductListResponse)
+async def admin_list_products(
+    db: AsyncSession = Depends(get_db),
+    _admin=Depends(require_admin),
+    search: str | None = None,
+    category_slug: str | None = None,
+    status: Annotated[Literal["all", "active", "inactive"], Query()] = "all",
+    max_stock: Annotated[int | None, Query(ge=0)] = None,
+    page: Annotated[int, Query(ge=1)] = 1,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+):
+    items, total, pages = await product_service.list_products(
+        db,
+        category_slug=category_slug,
+        search=search,
+        status=status,
+        max_stock=max_stock,
+        page=page,
+        limit=limit,
+    )
+    return ProductListResponse(
+        items=[ProductResponse.model_validate(p) for p in items],
+        total=total,
+        page=page,
+        pages=pages,
+        limit=limit,
+    )
+
+
+@router.patch("/{product_id}/active", response_model=ProductResponse)
+async def set_product_active(
+    product_id: int,
+    body: ProductActiveUpdate,
+    db: AsyncSession = Depends(get_db),
+    _admin=Depends(require_admin),
+):
+    product = await product_service.get_product_by_id(db, product_id)
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+    product = await product_service.set_product_active(db, product, body.is_active)
+    return ProductResponse.model_validate(product)
 
 
 @router.get("/{slug}", response_model=ProductResponse)
