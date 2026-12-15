@@ -382,7 +382,9 @@ export default function OrderDetailAdminPage() {
         <div className="space-y-4">
           <Card title="Customer">
             <div className="text-sm space-y-2">
-              <p className="font-semibold text-gray-900">{order.user?.full_name ?? customerName(order)}</p>
+              <Link to={`/admin/customers/${order.user_id}`} className="font-semibold text-gray-900 hover:text-primary hover:underline block">
+                {order.user?.full_name ?? customerName(order)}
+              </Link>
               {order.user?.email && (
                 <a href={`mailto:${order.user.email}`} className="flex items-center gap-2 text-primary text-xs break-all"><Mail size={13} /> {order.user.email}</a>
               )}

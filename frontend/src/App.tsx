@@ -36,6 +36,9 @@ import OrderDetailAdminPage from '@/pages/admin/OrderDetailAdminPage';
 import OrderPrintPage from '@/pages/admin/OrderPrintPage';
 import AbandonedCheckoutsAdminPage from '@/pages/admin/AbandonedCheckoutsAdminPage';
 import UsersAdminPage from '@/pages/admin/UsersAdminPage';
+import CustomerDetailAdminPage from '@/pages/admin/CustomerDetailAdminPage';
+import InventoryAdminPage from '@/pages/admin/InventoryAdminPage';
+import ReviewsAdminPage from '@/pages/admin/ReviewsAdminPage';
 import BannersAdminPage from '@/pages/admin/BannersAdminPage';
 import BlogAdminPage from '@/pages/admin/BlogAdminPage';
 import StoriesAdminPage from '@/pages/admin/StoriesAdminPage';
@@ -131,11 +134,14 @@ export default function App() {
               <Route path="/admin" element={<AdminLayout />}>
                 <Route index element={<DashboardPage />} />
                 <Route path="products" element={<ProductsAdminPage />} />
+                <Route path="inventory" element={<InventoryAdminPage />} />
+                <Route path="reviews" element={<ReviewsAdminPage />} />
                 <Route path="categories" element={<CategoriesAdminPage />} />
                 <Route path="orders" element={<OrdersAdminPage />} />
                 <Route path="orders/:id" element={<OrderDetailAdminPage />} />
                 <Route path="abandoned-checkouts" element={<AbandonedCheckoutsAdminPage />} />
                 <Route path="users" element={<UsersAdminPage />} />
+                <Route path="customers/:id" element={<CustomerDetailAdminPage />} />
                 <Route path="banners" element={<BannersAdminPage />} />
                 <Route path="stories" element={<StoriesAdminPage />} />
                 <Route path="testimonials" element={<TestimonialsAdminPage />} />

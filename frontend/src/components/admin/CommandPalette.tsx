@@ -73,7 +73,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
       group: 'Customers',
       label: c.full_name || c.email,
       sub: [c.email, c.phone].filter(Boolean).join(' · '),
-      to: `/admin/users?q=${encodeURIComponent(c.email)}`,
+      to: `/admin/customers/${c.id}`,
       icon: 'customer',
     }));
     return [...orders, ...products, ...customers, ...pages];

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useForm, useFieldArray } from 'react-hook-form';
 import type { Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -17,12 +17,15 @@ import {
   Upload,
   Loader2,
   RotateCcw,
-  EyeOff
+  EyeOff,
+  Download,
+  Boxes
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useProduct, useProductRaw } from '@/hooks/useProducts';
 import { useCategories } from '@/hooks/useCategories';
-import { useAdminProducts, useDeleteProduct, useSetProductActive } from '@/hooks/useAdmin';
+import { downloadCsv, useAdminProducts, useBulkProducts, useDeleteProduct, useSetProductActive } from '@/hooks/useAdmin';
+import type { ProductBulkActionName } from '@/hooks/useAdmin';
 import api from '@/lib/api';
 import { getApiErrorDetail } from '@/lib/apiError';
 import { PLACEHOLDER_IMAGE } from '@/lib/branding';
@@ -1486,6 +1489,63 @@ export default function ProductsAdminPage() {
   });
   const deleteMutation = useDeleteProduct();
   const activeMutation = useSetProductActive();
+  const bulkMutation = useBulkProducts();
+  const { data: categories } = useCategories();
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [bulkCategory, setBulkCategory] = useState('');
+  const [exporting, setExporting] = useState(false);
+
+  const listFilters = {
+    search: search || undefined,
+    status: activeTab === 'active' || activeTab === 'inactive' ? activeTab : 'all',
+    max_stock: activeTab === 'low_stock' ? 5 : undefined,
+  };
+
+  async function handleExport() {
+    setExporting(true);
+    try {
+      await downloadCsv('/admin/products/export', listFilters, 'products.csv');
+    } catch {
+      toast.error('Export failed');
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function runBulk(action: ProductBulkActionName, extra: { category_id?: number; stock_delta?: number } = {}) {
+    const ids = [...selected];
+    if (!ids.length) return;
+    if ((action === 'hide' || action === 'delete') && !confirm(`Hide ${ids.length} product(s) from the store?`)) return;
+    try {
+      const result = await bulkMutation.mutateAsync({ ids, action, ...extra });
+      const skipped = result.skipped.length ? ` · ${result.skipped.length} skipped (stock is per variant, use Inventory)` : '';
+      toast.success(`${result.updated.length} product(s) updated${skipped}`);
+      setSelected(new Set());
+      setBulkCategory('');
+    } catch (err) {
+      toast.error(getApiErrorDetail(err, 'Bulk update failed'));
+    }
+  }
+
+  function handleBulkStock() {
+    const raw = prompt('Adjust stock by (use a negative number to reduce):');
+    if (raw === null) return;
+    const delta = Number.parseInt(raw, 10);
+    if (!Number.isFinite(delta) || delta === 0) {
+      toast.error('Enter a whole number other than 0');
+      return;
+    }
+    runBulk('adjust_stock', { stock_delta: delta });
+  }
+
+  function toggleSelected(id: number) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   async function handleDelete(id: number, name: string) {
     if (!confirm(`Hide "${name}" from the store? You can restore it later from the Hidden tab.`)) return;
@@ -1507,6 +1567,15 @@ export default function ProductsAdminPage() {
   }
 
   const displayedItems = data?.items ?? [];
+  const allSelected = displayedItems.length > 0 && displayedItems.every((p) => selected.has(p.id));
+
+  function toggleAll() {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      displayedItems.forEach((p) => (allSelected ? next.delete(p.id) : next.add(p.id)));
+      return next;
+    });
+  }
 
   const getStockBadge = (qty: number) => {
     if (qty === 0) {
@@ -1543,6 +1612,19 @@ export default function ProductsAdminPage() {
           <p className="text-xs text-gray-500 mt-0.5">Manage details, stock levels, variants, and visibility of products on the website.</p>
         </div>
         <div className="flex flex-col sm:flex-row gap-2">
+          <Link
+            to="/admin/inventory"
+            className="px-4 py-2.5 border text-gray-700 hover:bg-gray-50 text-sm rounded-lg font-semibold flex items-center justify-center gap-2 transition"
+          >
+            <Boxes size={16} /> Inventory
+          </Link>
+          <button
+            onClick={handleExport}
+            disabled={exporting}
+            className="px-4 py-2.5 border text-gray-700 hover:bg-gray-50 text-sm rounded-lg font-semibold flex items-center justify-center gap-2 transition disabled:opacity-50"
+          >
+            {exporting ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />} Export CSV
+          </button>
           <button
             onClick={() => setShowBulkImport(true)}
             className="px-4 py-2.5 border border-primary text-primary hover:bg-primary/5 text-sm rounded-lg font-semibold flex items-center justify-center gap-2 transition"
@@ -1605,11 +1687,55 @@ export default function ProductsAdminPage() {
         </div>
       </div>
 
+      {selected.size > 0 && (
+        <div className="bg-white border border-primary/30 rounded-xl p-3 flex flex-wrap items-center gap-2 shadow-sm">
+          <span className="text-xs font-semibold text-gray-800 mr-1">{selected.size} selected</span>
+          <button onClick={() => runBulk('restore')} disabled={bulkMutation.isPending} className="px-3 py-1.5 border rounded-lg text-xs font-semibold hover:bg-gray-50">
+            Restore
+          </button>
+          <button onClick={() => runBulk('hide')} disabled={bulkMutation.isPending} className="px-3 py-1.5 border rounded-lg text-xs font-semibold hover:bg-gray-50">
+            Hide
+          </button>
+          <button onClick={() => runBulk('delete')} disabled={bulkMutation.isPending} className="px-3 py-1.5 border border-red-200 text-red-700 rounded-lg text-xs font-semibold hover:bg-red-50">
+            Delete
+          </button>
+          <button onClick={handleBulkStock} disabled={bulkMutation.isPending} className="px-3 py-1.5 border rounded-lg text-xs font-semibold hover:bg-gray-50">
+            Adjust stock
+          </button>
+          <div className="flex items-center gap-1">
+            <select
+              value={bulkCategory}
+              onChange={(e) => setBulkCategory(e.target.value)}
+              className="border rounded-lg px-2 py-1.5 text-xs bg-white"
+              aria-label="Move to category"
+            >
+              <option value="">Move to category…</option>
+              {(categories ?? []).map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+            <button
+              onClick={() => runBulk('set_category', { category_id: Number(bulkCategory) })}
+              disabled={!bulkCategory || bulkMutation.isPending}
+              className="px-3 py-1.5 border rounded-lg text-xs font-semibold hover:bg-gray-50 disabled:opacity-40"
+            >
+              Move
+            </button>
+          </div>
+          <button onClick={() => setSelected(new Set())} className="ml-auto text-xs text-gray-500 hover:text-gray-800">
+            Clear
+          </button>
+        </div>
+      )}
+
       {/* Desktop List View */}
       <div className="hidden sm:block bg-white rounded-xl border overflow-x-auto shadow-sm">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-gray-500 border-b bg-gray-50">
+              <th className="pl-5 py-3.5 w-8">
+                <input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label="Select all on this page" />
+              </th>
               <th className="px-5 py-3.5 font-semibold text-xs">Product Details</th>
               <th className="px-5 py-3.5 font-semibold text-xs">Price</th>
               <th className="px-5 py-3.5 font-semibold text-xs">Inventory Status</th>
@@ -1619,16 +1745,19 @@ export default function ProductsAdminPage() {
           </thead>
           <tbody>
             {isLoading ? (
-              <tr><td colSpan={5} className="px-5 py-12 text-center text-gray-400">Loading products database...</td></tr>
+              <tr><td colSpan={6} className="px-5 py-12 text-center text-gray-400">Loading products database...</td></tr>
             ) : displayedItems.length === 0 ? (
               <tr>
-                <td colSpan={5} className="px-5 py-12 text-center text-gray-400">
+                <td colSpan={6} className="px-5 py-12 text-center text-gray-400">
                   {activeTab === 'low_stock' ? 'Excellent! No products are currently low in stock.' : 'No products found.'}
                 </td>
               </tr>
             ) : (
               displayedItems.map((p) => (
-                <tr key={p.id} className="border-b last:border-0 hover:bg-gray-50/50 transition-colors">
+                <tr key={p.id} className={`border-b last:border-0 hover:bg-gray-50/50 transition-colors ${selected.has(p.id) ? 'bg-primary/5' : ''}`}>
+                  <td className="pl-5 py-3">
+                    <input type="checkbox" checked={selected.has(p.id)} onChange={() => toggleSelected(p.id)} aria-label={`Select ${p.name}`} />
+                  </td>
                   <td className="px-5 py-3">
                     <div className="flex items-center gap-3">
                       <img

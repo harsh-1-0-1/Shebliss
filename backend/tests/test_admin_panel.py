@@ -440,3 +440,241 @@ async def test_resolve_dashboard_range_presets():
     assert resolve_dashboard_range("today", today=today) == (today, today)
     assert resolve_dashboard_range("7d", today=today) == (date(2026, 3, 9), today)
     assert resolve_dashboard_range("90d", today=today) == (date(2025, 12, 16), today)
+
+
+async def _seed_variant_product(category_product_id: int, stock_map: dict) -> int:
+    from app.db.models import Product
+
+    async with test_session_factory() as db:
+        base = await db.get(Product, category_product_id)
+        p = Product(
+            name="Variant Plant", slug="variant-plant", price=499.0, stock_qty=sum(stock_map.values()),
+            category_id=base.category_id, images=[], tags=[], is_active=True,
+            variants={
+                "variant_groups": [{"id": "size", "label": "Size", "options": [
+                    {"id": "s", "name": "Small", "price": 0}, {"id": "l", "name": "Large", "price": 100},
+                ]}],
+                "stock_map": stock_map,
+            },
+        )
+        db.add(p)
+        await db.commit()
+        return p.id
+
+
+async def test_product_bulk_hide_restore_and_category(client: AsyncClient):
+    from app.db.models import Category, Product
+
+    admin = await _register_and_make_admin(client)
+    product = await _seed_product_and_category(client, admin)
+    async with test_session_factory() as db:
+        cat = Category(name="Pots", slug="pots")
+        db.add(cat)
+        await db.commit()
+        cat_id = cat.id
+
+    hide = await client.post(
+        "/api/v1/admin/products/bulk", json={"ids": [product["id"], 9999], "action": "hide"}, headers=_auth(admin)
+    )
+    assert hide.status_code == 200, hide.text
+    assert hide.json() == {"updated": [product["id"]], "skipped": [], "not_found": [9999]}
+
+    restore = await client.post(
+        "/api/v1/admin/products/bulk", json={"ids": [product["id"]], "action": "restore"}, headers=_auth(admin)
+    )
+    assert restore.json()["updated"] == [product["id"]]
+
+    move = await client.post(
+        "/api/v1/admin/products/bulk",
+        json={"ids": [product["id"]], "action": "set_category", "category_id": cat_id},
+        headers=_auth(admin),
+    )
+    assert move.status_code == 200
+    async with test_session_factory() as db:
+        p = await db.get(Product, product["id"])
+        assert p.is_active is True
+        assert p.category_id == cat_id
+
+    bad = await client.post(
+        "/api/v1/admin/products/bulk",
+        json={"ids": [product["id"]], "action": "set_category", "category_id": 9999},
+        headers=_auth(admin),
+    )
+    assert bad.status_code == 400
+
+
+async def test_product_bulk_stock_adjust_skips_variant_products(client: AsyncClient):
+    admin = await _register_and_make_admin(client)
+    product = await _seed_product_and_category(client, admin, stock=5)
+    variant_id = await _seed_variant_product(product["id"], {"s": 2, "l": 3})
+
+    resp = await client.post(
+        "/api/v1/admin/products/bulk",
+        json={"ids": [product["id"], variant_id], "action": "adjust_stock", "stock_delta": -8},
+        headers=_auth(admin),
+    )
+    assert resp.status_code == 200
+    assert resp.json()["updated"] == [product["id"]]
+    assert resp.json()["skipped"] == [variant_id]
+    assert await _product_stock(product["id"]) == 0
+
+
+async def test_product_export_csv(client: AsyncClient):
+    admin = await _register_and_make_admin(client)
+    product = await _seed_product_and_category(client, admin)
+    resp = await client.get("/api/v1/admin/products/export", params={"status": "active"}, headers=_auth(admin))
+    assert resp.status_code == 200
+    assert "attachment" in resp.headers["content-disposition"]
+    lines = resp.text.lstrip("﻿").strip().splitlines()
+    assert lines[0].startswith("ID,Name,Slug,Category")
+    assert lines[1].startswith(f"{product['id']},Widget Product,widget-product,Test Products")
+
+
+async def test_inventory_list_low_stock_and_update(client: AsyncClient):
+    admin = await _register_and_make_admin(client)
+    product = await _seed_product_and_category(client, admin, stock=50)
+    variant_id = await _seed_variant_product(product["id"], {"s": 1, "l": 40})
+
+    full = await client.get("/api/v1/admin/inventory", headers=_auth(admin))
+    assert full.status_code == 200
+    rows = {r["id"]: r for r in full.json()["items"]}
+    assert rows[variant_id]["variants"] == [
+        {"key": "s", "label": "Small", "stock": 1},
+        {"key": "l", "label": "Large", "stock": 40},
+    ]
+
+    low = await client.get("/api/v1/admin/inventory", params={"low_stock": True}, headers=_auth(admin))
+    assert [r["id"] for r in low.json()["items"]] == [variant_id]
+
+    simple = await client.patch(
+        f"/api/v1/admin/inventory/{product['id']}", json={"quantity": 7}, headers=_auth(admin)
+    )
+    assert simple.status_code == 200
+    assert simple.json()["stock_qty"] == 7
+
+    variant = await client.patch(
+        f"/api/v1/admin/inventory/{variant_id}", json={"quantity": 10, "variant_key": "s"}, headers=_auth(admin)
+    )
+    assert variant.status_code == 200
+    assert variant.json()["stock_qty"] == 50
+    assert variant.json()["variants"][0]["stock"] == 10
+
+    no_key = await client.patch(f"/api/v1/admin/inventory/{variant_id}", json={"quantity": 3}, headers=_auth(admin))
+    assert no_key.status_code == 400
+    bad_key = await client.patch(
+        f"/api/v1/admin/inventory/{variant_id}", json={"quantity": 3, "variant_key": "xl"}, headers=_auth(admin)
+    )
+    assert bad_key.status_code == 400
+
+
+async def _seed_reviews(product_id: int) -> list[int]:
+    from app.db.models import ProductReview, ReviewStatus
+
+    async with test_session_factory() as db:
+        reviews = [
+            ProductReview(product_id=product_id, guest_name="Asha", rating=5, title="Lovely", status=ReviewStatus.PENDING),
+            ProductReview(product_id=product_id, guest_name="Ravi", rating=2, title="Wilted", status=ReviewStatus.PENDING),
+            ProductReview(product_id=product_id, guest_name="Meera", rating=4, status=ReviewStatus.PUBLISHED),
+        ]
+        db.add_all(reviews)
+        await db.commit()
+        return [r.id for r in reviews]
+
+
+async def test_review_moderation(client: AsyncClient):
+    admin = await _register_and_make_admin(client)
+    product = await _seed_product_and_category(client, admin)
+    lovely, wilted, published = await _seed_reviews(product["id"])
+
+    pending = await client.get("/api/v1/admin/reviews", params={"status": "pending"}, headers=_auth(admin))
+    assert pending.status_code == 200
+    data = pending.json()
+    assert {r["id"] for r in data["items"]} == {lovely, wilted}
+    assert data["counts"] == {"published": 1, "pending": 2, "rejected": 0}
+    assert data["items"][0]["product_name"] == "Widget Product"
+
+    counts = await client.get("/api/v1/admin/counts", headers=_auth(admin))
+    assert counts.json()["pending_reviews"] == 2
+
+    approve = await client.post(
+        "/api/v1/admin/reviews/bulk", json={"ids": [lovely], "action": "approve"}, headers=_auth(admin)
+    )
+    assert approve.json() == {"updated": 1}
+    reject = await client.post(
+        "/api/v1/admin/reviews/bulk", json={"ids": [wilted], "action": "reject"}, headers=_auth(admin)
+    )
+    assert reject.json() == {"updated": 1}
+
+    public = await client.get(f"/api/v1/products/{product['id']}/reviews")
+    assert {r["id"] for r in public.json()["items"]} == {lovely, published}
+
+    search = await client.get("/api/v1/admin/reviews", params={"search": "wilt"}, headers=_auth(admin))
+    assert [r["id"] for r in search.json()["items"]] == [wilted]
+
+    delete = await client.post(
+        "/api/v1/admin/reviews/bulk", json={"ids": [wilted, published], "action": "delete"}, headers=_auth(admin)
+    )
+    assert delete.json() == {"updated": 2}
+    remaining = await client.get("/api/v1/admin/reviews", headers=_auth(admin))
+    assert [r["id"] for r in remaining.json()["items"]] == [lovely]
+
+
+async def test_customer_detail_note_tags_and_export(client: AsyncClient):
+    admin = await _register_and_make_admin(client)
+    order_id, _, token = await _place_cod_order(client, admin, quantity=2)
+    await _mark_paid(order_id)
+    me = await client.get("/api/v1/auth/me", headers=_auth(token))
+    user_id = me.json()["id"]
+
+    detail = await client.get(f"/api/v1/admin/customers/{user_id}", headers=_auth(admin))
+    assert detail.status_code == 200, detail.text
+    data = detail.json()
+    assert data["orders_count"] == 1
+    assert data["total_spent"] == 598.0
+    assert data["orders"][0]["id"] == order_id
+    assert data["orders"][0]["item_count"] == 2
+    assert len(data["addresses"]) == 1
+    assert data["tags"] == []
+
+    update = await client.patch(
+        f"/api/v1/admin/customers/{user_id}",
+        json={"admin_note": "Prefers evening delivery", "tags": ["VIP", " wholesale ", "vip"]},
+        headers=_auth(admin),
+    )
+    assert update.status_code == 200, update.text
+    assert update.json()["tags"] == ["vip", "wholesale"]
+    assert update.json()["admin_note"] == "Prefers evening delivery"
+
+    bad = await client.patch(f"/api/v1/admin/customers/{user_id}", json={"tags": ["<b>"]}, headers=_auth(admin))
+    assert bad.status_code == 400
+
+    tagged = await client.get("/api/v1/admin/users", params={"tag": "vip"}, headers=_auth(admin))
+    assert [u["id"] for u in tagged.json()["items"]] == [user_id]
+    assert tagged.json()["items"][0]["total_spent"] == 598.0
+    none = await client.get("/api/v1/admin/users", params={"tag": "retail"}, headers=_auth(admin))
+    assert none.json()["items"] == []
+
+    tags = await client.get("/api/v1/admin/customers/tags", headers=_auth(admin))
+    assert tags.json() == {"tags": ["vip", "wholesale"]}
+
+    export = await client.get("/api/v1/admin/customers/export", params={"tag": "vip"}, headers=_auth(admin))
+    lines = export.text.lstrip("﻿").strip().splitlines()
+    assert lines[0] == "Name,Email,Phone,Orders,Total spent,Created,Tags"
+    assert len(lines) == 2
+    assert lines[1].endswith('"vip, wholesale"')
+    assert ",1,598.0," in lines[1]
+
+    missing = await client.get("/api/v1/admin/customers/99999", headers=_auth(admin))
+    assert missing.status_code == 404
+
+
+async def test_phase4_routes_require_admin(client: AsyncClient):
+    token = await _register_user(client)
+    for method, url in [
+        ("get", "/api/v1/admin/inventory"),
+        ("get", "/api/v1/admin/reviews"),
+        ("get", "/api/v1/admin/customers/1"),
+        ("get", "/api/v1/admin/products/export"),
+    ]:
+        resp = await getattr(client, method)(url, headers=_auth(token))
+        assert resp.status_code == 403, url

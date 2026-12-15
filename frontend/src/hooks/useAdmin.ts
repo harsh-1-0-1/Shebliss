@@ -85,8 +85,8 @@ export function useAdminOrders(filters: AdminOrderFilters = {}, page = 1) {
   });
 }
 
-export async function downloadOrdersCsv(filters: AdminOrderFilters) {
-  const { data, headers } = await api.get<Blob>('/admin/orders/export', {
+export async function downloadCsv(path: string, filters: object, fallbackName: string) {
+  const { data, headers } = await api.get<Blob>(path, {
     params: cleanParams(filters),
     responseType: 'blob',
   });
@@ -94,9 +94,13 @@ export async function downloadOrdersCsv(filters: AdminOrderFilters) {
   const url = URL.createObjectURL(data);
   const a = document.createElement('a');
   a.href = url;
-  a.download = match?.[1] ?? 'orders.csv';
+  a.download = match?.[1] ?? fallbackName;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+export function downloadOrdersCsv(filters: AdminOrderFilters) {
+  return downloadCsv('/admin/orders/export', filters, 'orders.csv');
 }
 
 export function useAbandonedCheckouts(page = 1) {
@@ -157,14 +161,239 @@ export function useAddOrderNote() {
   });
 }
 
-export function useAdminUsers(page = 1, search = '') {
+export interface AdminUser {
+  id: number;
+  email: string;
+  full_name: string;
+  phone: string | null;
+  is_active: boolean;
+  is_admin: boolean;
+  created_at: string | null;
+  tags: string[];
+  orders_count: number;
+  total_spent: number;
+}
+
+export interface AdminUserListResponse {
+  items: AdminUser[];
+  total: number;
+  page: number;
+  pages: number;
+}
+
+export function useAdminUsers(page = 1, search = '', tag = '') {
   return useQuery({
-    queryKey: ['admin', 'users', page, search],
+    queryKey: ['admin', 'users', page, search, tag],
     queryFn: async () => {
-      const params: Record<string, string | number> = { page };
-      if (search.trim()) params.search = search.trim();
-      const { data } = await api.get('/admin/users', { params });
+      const params = cleanParams({ page, search: search.trim(), tag });
+      const { data } = await api.get<AdminUserListResponse>('/admin/users', { params });
       return data;
+    },
+  });
+}
+
+export interface CustomerOrderSummary {
+  id: number;
+  status: string;
+  payment_status: string;
+  payment_method: string;
+  total_amount: number;
+  item_count: number;
+  created_at: string;
+}
+
+export interface CustomerAddress {
+  id: number;
+  full_name: string;
+  phone: string | null;
+  line1: string | null;
+  line2: string | null;
+  city: string | null;
+  state: string | null;
+  pincode: string | null;
+  is_default: boolean;
+}
+
+export interface CustomerDetail {
+  id: number;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  is_active: boolean;
+  is_admin: boolean;
+  created_at: string | null;
+  admin_note: string | null;
+  tags: string[];
+  orders_count: number;
+  total_spent: number;
+  last_order_at: string | null;
+  addresses: CustomerAddress[];
+  orders: CustomerOrderSummary[];
+}
+
+export function useCustomer(id: number) {
+  return useQuery({
+    queryKey: ['admin', 'customer', id],
+    queryFn: async () => {
+      const { data } = await api.get<CustomerDetail>(`/admin/customers/${id}`);
+      return data;
+    },
+    enabled: Number.isFinite(id) && id > 0,
+  });
+}
+
+export function useUpdateCustomer(id: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { admin_note?: string; tags?: string[] }) => {
+      const { data } = await api.patch<CustomerDetail>(`/admin/customers/${id}`, body);
+      return data;
+    },
+    onSuccess: (data) => {
+      qc.setQueryData(['admin', 'customer', id], data);
+      qc.invalidateQueries({ queryKey: ['admin', 'users'] });
+      qc.invalidateQueries({ queryKey: ['admin', 'customer-tags'] });
+    },
+  });
+}
+
+export function useCustomerTags() {
+  return useQuery({
+    queryKey: ['admin', 'customer-tags'],
+    queryFn: async () => {
+      const { data } = await api.get<{ tags: string[] }>('/admin/customers/tags');
+      return data.tags;
+    },
+  });
+}
+
+export type ProductBulkActionName = 'hide' | 'restore' | 'delete' | 'set_category' | 'adjust_stock';
+
+export interface ProductBulkResult {
+  updated: number[];
+  skipped: number[];
+  not_found: number[];
+}
+
+export function useBulkProducts() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { ids: number[]; action: ProductBulkActionName; category_id?: number; stock_delta?: number }) => {
+      const { data } = await api.post<ProductBulkResult>('/admin/products/bulk', body);
+      return data;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['products'] });
+      qc.invalidateQueries({ queryKey: ['admin', 'inventory'] });
+      qc.invalidateQueries({ queryKey: ['admin', 'counts'] });
+    },
+  });
+}
+
+export interface InventoryVariant {
+  key: string;
+  label: string;
+  stock: number;
+}
+
+export interface InventoryItem {
+  id: number;
+  name: string;
+  slug: string;
+  category: string | null;
+  image: string | null;
+  is_active: boolean;
+  stock_qty: number;
+  variants: InventoryVariant[];
+}
+
+export interface InventoryListResponse {
+  items: InventoryItem[];
+  total: number;
+  page: number;
+  pages: number;
+  low_stock_threshold: number;
+}
+
+export function useInventory(params: { search?: string; low_stock?: boolean; page?: number }) {
+  return useQuery({
+    queryKey: ['admin', 'inventory', params],
+    queryFn: async () => {
+      const { data } = await api.get<InventoryListResponse>('/admin/inventory', {
+        params: cleanParams({ ...params, low_stock: params.low_stock || undefined }),
+      });
+      return data;
+    },
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useUpdateStock() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, quantity, variant_key }: { id: number; quantity: number; variant_key?: string }) => {
+      const { data } = await api.patch<{ id: number; stock_qty: number; variants: InventoryVariant[] }>(
+        `/admin/inventory/${id}`,
+        { quantity, variant_key },
+      );
+      return data;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'inventory'] });
+      qc.invalidateQueries({ queryKey: ['products'] });
+      qc.invalidateQueries({ queryKey: ['admin', 'counts'] });
+    },
+  });
+}
+
+export type ReviewStatusName = 'pending' | 'published' | 'rejected';
+
+export interface AdminReview {
+  id: number;
+  product_id: number;
+  product_name: string;
+  product_slug: string;
+  user_id: number | null;
+  author_name: string;
+  author_email: string | null;
+  rating: number;
+  title: string | null;
+  body: string | null;
+  status: ReviewStatusName;
+  is_verified_purchase: boolean;
+  reported_count: number;
+  created_at: string;
+}
+
+export interface AdminReviewListResponse {
+  items: AdminReview[];
+  total: number;
+  page: number;
+  pages: number;
+  counts: Record<ReviewStatusName, number>;
+}
+
+export function useAdminReviews(params: { status?: ReviewStatusName; search?: string; page?: number }) {
+  return useQuery({
+    queryKey: ['admin', 'reviews', params],
+    queryFn: async () => {
+      const { data } = await api.get<AdminReviewListResponse>('/admin/reviews', { params: cleanParams(params) });
+      return data;
+    },
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useBulkReviews() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { ids: number[]; action: 'approve' | 'reject' | 'pending' | 'delete' }) => {
+      const { data } = await api.post<{ updated: number }>('/admin/reviews/bulk', body);
+      return data;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'reviews'] });
+      qc.invalidateQueries({ queryKey: ['admin', 'counts'] });
     },
   });
 }

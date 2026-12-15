@@ -1,0 +1,175 @@
+import csv
+import io
+
+from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+from sqlalchemy.orm.attributes import flag_modified
+
+from app.db.models import Category, Product
+from app.services import product_service
+from app.services.settings_service import LOW_STOCK_THRESHOLD
+from app.utils.image_upload import resolve_image_url
+
+BULK_ACTIONS = ("hide", "restore", "delete", "set_category", "adjust_stock")
+
+
+async def _invalidate(products: list[Product]) -> None:
+    for slug in {p.slug for p in products}:
+        await product_service._invalidate_product_cache(slug)
+
+
+def _has_variant_stock(product: Product) -> bool:
+    return isinstance((product.variants or {}).get("stock_map"), dict)
+
+
+async def bulk_update(
+    db: AsyncSession,
+    product_ids: list[int],
+    action: str,
+    *,
+    category_id: int | None = None,
+    stock_delta: int | None = None,
+) -> dict:
+    if action not in BULK_ACTIONS:
+        raise ValueError(f"Unknown action '{action}'")
+    if action == "set_category":
+        if category_id is None or not await db.get(Category, category_id):
+            raise ValueError("Category not found")
+    if action == "adjust_stock" and not stock_delta:
+        raise ValueError("stock_delta must be a non-zero number")
+
+    products = list(
+        (await db.execute(select(Product).where(Product.id.in_(product_ids)).with_for_update())).scalars().all()
+    )
+    updated: list[int] = []
+    skipped: list[int] = []
+    for product in products:
+        if action in ("hide", "delete"):
+            product.is_active = False
+        elif action == "restore":
+            product.is_active = True
+        elif action == "set_category":
+            product.category_id = category_id
+        elif action == "adjust_stock":
+            if _has_variant_stock(product):
+                skipped.append(product.id)
+                continue
+            product.stock_qty = max(0, (product.stock_qty or 0) + stock_delta)
+        updated.append(product.id)
+
+    await db.flush()
+    await _invalidate(products)
+    found = {p.id for p in products}
+    return {
+        "updated": updated,
+        "skipped": skipped,
+        "not_found": [pid for pid in product_ids if pid not in found],
+    }
+
+
+async def export_products_csv(
+    db: AsyncSession,
+    *,
+    search: str | None = None,
+    category_slug: str | None = None,
+    status: str = "all",
+    max_stock: int | None = None,
+    max_rows: int = 5000,
+) -> str:
+    items, _, _ = await product_service.list_products(
+        db, search=search, category_slug=category_slug, status=status, max_stock=max_stock, limit=max_rows,
+    )
+    categories = dict((await db.execute(select(Category.id, Category.name))).all())
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["ID", "Name", "Slug", "Category", "Price", "Original price", "Stock", "Status", "Tags", "Created"])
+    for p in items:
+        writer.writerow([
+            p.id,
+            p.name,
+            p.slug,
+            categories.get(p.category_id, ""),
+            p.price,
+            p.original_price if p.original_price is not None else "",
+            p.stock_qty,
+            "active" if p.is_active else "hidden",
+            ", ".join(p.tags or []),
+            p.created_at.date().isoformat() if p.created_at else "",
+        ])
+    return buf.getvalue()
+
+
+def _variant_rows(product: Product) -> list[dict]:
+    variants = product.variants or {}
+    stock_map = variants.get("stock_map")
+    if not isinstance(stock_map, dict):
+        return []
+    names = {
+        opt.get("id"): opt.get("name") or opt.get("id")
+        for group in variants.get("variant_groups", [])
+        for opt in group.get("options", [])
+    }
+    return [
+        {"key": key, "label": " / ".join(names.get(part, part) for part in key.split("__")), "stock": int(qty or 0)}
+        for key, qty in stock_map.items()
+    ]
+
+
+async def list_inventory(
+    db: AsyncSession,
+    *,
+    search: str | None = None,
+    low_stock: bool = False,
+    page: int = 1,
+    limit: int = 50,
+) -> tuple[list[dict], int]:
+    q = select(Product).options(selectinload(Product.category)).order_by(Product.name)
+    if search and search.strip():
+        pattern = f"%{search.strip()}%"
+        q = q.where(or_(Product.name.ilike(pattern), Product.slug.ilike(pattern)))
+    rows = []
+    for p in (await db.execute(q)).scalars().all():
+        variants = _variant_rows(p)
+        if low_stock and p.stock_qty > LOW_STOCK_THRESHOLD and all(v["stock"] > LOW_STOCK_THRESHOLD for v in variants):
+            continue
+        rows.append({
+            "id": p.id,
+            "name": p.name,
+            "slug": p.slug,
+            "category": p.category.name if p.category else None,
+            "image": resolve_image_url(p.images[0]) if p.images else None,
+            "is_active": p.is_active,
+            "stock_qty": p.stock_qty,
+            "variants": variants,
+        })
+    start = (page - 1) * limit
+    return rows[start:start + limit], len(rows)
+
+
+async def set_stock(db: AsyncSession, product_id: int, quantity: int, variant_key: str | None = None) -> Product | None:
+    product = (
+        await db.execute(select(Product).where(Product.id == product_id).with_for_update())
+    ).scalar_one_or_none()
+    if not product:
+        return None
+    if variant_key is None:
+        if _has_variant_stock(product):
+            raise ValueError("This product tracks stock per variant; pick a variant")
+        product.stock_qty = quantity
+    else:
+        variants = product.variants or {}
+        stock_map = variants.get("stock_map")
+        if not isinstance(stock_map, dict) or variant_key not in stock_map:
+            raise ValueError("Variant not found")
+        stock_map[variant_key] = quantity
+        product.variants = variants
+        flag_modified(product, "variants")
+        product.stock_qty = sum(int(v or 0) for v in stock_map.values())
+    await db.flush()
+    await _invalidate([product])
+    return product
+
+
+def inventory_row(product: Product) -> dict:
+    return {"id": product.id, "stock_qty": product.stock_qty, "variants": _variant_rows(product)}

@@ -7,9 +7,21 @@ from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import require_admin
-from app.db.models import User
+from app.db.models import ReviewStatus, User
 from app.db.session import get_db
-from app.schemas.admin import DashboardResponse, NotificationReadRequest
+from app.schemas.admin import (
+    AdminReviewListResponse,
+    CustomerDetail,
+    CustomerUpdate,
+    DashboardResponse,
+    InventoryListResponse,
+    NotificationReadRequest,
+    ProductBulkAction,
+    ProductBulkResult,
+    ReviewBulkAction,
+    StockUpdate,
+    StockUpdateResult,
+)
 from app.schemas.order import (
     AdminOrderResponse,
     OrderFulfilRequest,
@@ -18,7 +30,16 @@ from app.schemas.order import (
     OrderResponse,
     OrderStatusUpdate,
 )
-from app.services import admin_notification_service, admin_order_service, admin_service, email_service
+from app.services import (
+    admin_customer_service,
+    admin_notification_service,
+    admin_order_service,
+    admin_product_service,
+    admin_review_service,
+    admin_service,
+    email_service,
+)
+from app.services.settings_service import LOW_STOCK_THRESHOLD
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -269,10 +290,13 @@ async def list_users(
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     search: str | None = Query(None, max_length=100),
+    tag: str | None = Query(None, max_length=40),
     _admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    users, total = await admin_service.list_users(db, page=page, limit=limit, search=search)
+    users, total, stats = await admin_customer_service.list_customers(
+        db, page=page, limit=limit, search=search, tag=tag
+    )
     pages = math.ceil(total / limit) if total else 0
     return {
         "items": [
@@ -280,6 +304,9 @@ async def list_users(
                 "id": u.id, "email": u.email, "full_name": u.full_name,
                 "phone": u.phone, "is_active": u.is_active, "is_admin": u.is_admin,
                 "created_at": u.created_at.isoformat() if u.created_at else None,
+                "tags": u.tags or [],
+                "orders_count": stats[u.id]["orders_count"],
+                "total_spent": stats[u.id]["total_spent"],
             }
             for u in users
         ],
@@ -322,3 +349,195 @@ async def update_user(
         "is_admin": user.is_admin,
         "created_at": user.created_at.isoformat() if user.created_at else None,
     }
+
+
+def _csv_response(content: str, name: str) -> Response:
+    stamp = datetime.now(admin_order_service.IST).strftime("%Y%m%d-%H%M")
+    return Response(
+        content="\ufeff" + content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{name}-{stamp}.csv"'},
+    )
+
+
+@router.post("/products/bulk", response_model=ProductBulkResult)
+async def bulk_update_products(
+    body: ProductBulkAction,
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await admin_product_service.bulk_update(
+            db, body.ids, body.action, category_id=body.category_id, stock_delta=body.stock_delta
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/products/export")
+async def export_products(
+    search: str | None = Query(None, max_length=100),
+    category_slug: str | None = Query(None, max_length=255),
+    status: Literal["all", "active", "inactive"] = Query("all"),
+    max_stock: int | None = Query(None, ge=0),
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    content = await admin_product_service.export_products_csv(
+        db, search=search, category_slug=category_slug, status=status, max_stock=max_stock
+    )
+    return _csv_response(content, "products")
+
+
+@router.get("/inventory", response_model=InventoryListResponse)
+async def list_inventory(
+    search: str | None = Query(None, max_length=100),
+    low_stock: bool = Query(False),
+    page: int = Query(1, ge=1),
+    limit: int = Query(50, ge=1, le=200),
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    items, total = await admin_product_service.list_inventory(
+        db, search=search, low_stock=low_stock, page=page, limit=limit
+    )
+    return {
+        "items": items,
+        "total": total,
+        "page": page,
+        "pages": math.ceil(total / limit) if total else 0,
+        "low_stock_threshold": LOW_STOCK_THRESHOLD,
+    }
+
+
+@router.patch("/inventory/{product_id}", response_model=StockUpdateResult)
+async def update_stock(
+    product_id: int,
+    body: StockUpdate,
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        product = await admin_product_service.set_stock(db, product_id, body.quantity, body.variant_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+    return admin_product_service.inventory_row(product)
+
+
+@router.get("/reviews", response_model=AdminReviewListResponse)
+async def list_reviews(
+    status: ReviewStatus | None = Query(None),
+    search: str | None = Query(None, max_length=100),
+    page: int = Query(1, ge=1),
+    limit: int = Query(20, ge=1, le=100),
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    items, total, counts = await admin_review_service.list_reviews(
+        db, status=status, search=search, page=page, limit=limit
+    )
+    return {
+        "items": [admin_review_service.to_admin_review(r) for r in items],
+        "total": total,
+        "page": page,
+        "pages": math.ceil(total / limit) if total else 0,
+        "counts": counts,
+    }
+
+
+REVIEW_ACTION_STATUS = {
+    "approve": ReviewStatus.PUBLISHED,
+    "reject": ReviewStatus.REJECTED,
+    "pending": ReviewStatus.PENDING,
+}
+
+
+@router.post("/reviews/bulk")
+async def bulk_update_reviews(
+    body: ReviewBulkAction,
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    if body.action == "delete":
+        count = await admin_review_service.delete_reviews(db, body.ids)
+    else:
+        count = await admin_review_service.set_status(db, body.ids, REVIEW_ACTION_STATUS[body.action])
+    return {"updated": count}
+
+
+@router.get("/customers/tags")
+async def list_customer_tags(
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    return {"tags": await admin_customer_service.list_tags(db)}
+
+
+@router.get("/customers/export")
+async def export_customers(
+    search: str | None = Query(None, max_length=100),
+    tag: str | None = Query(None, max_length=40),
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    content = await admin_customer_service.export_customers_csv(db, search=search, tag=tag)
+    return _csv_response(content, "customers")
+
+
+def _customer_detail(user: User, orders: list, stats: dict) -> dict:
+    return {
+        "id": user.id,
+        "full_name": user.full_name,
+        "email": user.email,
+        "phone": user.phone,
+        "is_active": user.is_active,
+        "is_admin": user.is_admin,
+        "created_at": user.created_at,
+        "admin_note": user.admin_note,
+        "tags": user.tags or [],
+        **stats,
+        "addresses": user.addresses,
+        "orders": [
+            {
+                "id": o.id,
+                "status": o.status.value,
+                "payment_status": o.payment_status.value,
+                "payment_method": o.payment_method,
+                "total_amount": o.total_amount,
+                "item_count": sum(i.quantity for i in o.items),
+                "created_at": o.created_at,
+            }
+            for o in orders
+        ],
+    }
+
+
+@router.get("/customers/{user_id}", response_model=CustomerDetail)
+async def get_customer(
+    user_id: int,
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    found = await admin_customer_service.get_customer(db, user_id)
+    if not found:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    return _customer_detail(*found)
+
+
+@router.patch("/customers/{user_id}", response_model=CustomerDetail)
+async def update_customer(
+    user_id: int,
+    body: CustomerUpdate,
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        user = await admin_customer_service.update_customer(db, user_id, admin_note=body.admin_note, tags=body.tags)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not user:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    found = await admin_customer_service.get_customer(db, user_id)
+    return _customer_detail(*found)

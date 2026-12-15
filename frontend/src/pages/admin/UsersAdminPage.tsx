@@ -1,18 +1,42 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { useAdminUsers, useUpdateAdminUser } from '@/hooks/useAdmin';
+import { Link, useSearchParams } from 'react-router-dom';
+import { downloadCsv, useAdminUsers, useCustomerTags, useUpdateAdminUser } from '@/hooks/useAdmin';
+import type { AdminUser } from '@/hooks/useAdmin';
+import { formatMoney } from '@/components/admin/orderUi';
 import { useAuthStore } from '@/store/authStore';
-import { Shield, User as UserIcon, Lock, Unlock, Search } from 'lucide-react';
+import { Shield, User as UserIcon, Lock, Unlock, Search, Download, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import type { User } from '@/types';
 
-type AdminUser = User & { created_at?: string | null };
+function TagChips({ tags }: { tags: string[] }) {
+  if (!tags.length) return null;
+  return (
+    <span className="flex flex-wrap gap-1 mt-1">
+      {tags.map((t) => (
+        <span key={t} className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-100">{t}</span>
+      ))}
+    </span>
+  );
+}
 
 export default function UsersAdminPage() {
   const [searchParams] = useSearchParams();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState(() => searchParams.get('q') ?? '');
-  const { data, isLoading } = useAdminUsers(page, search);
+  const [tag, setTag] = useState(() => searchParams.get('tag') ?? '');
+  const [exporting, setExporting] = useState(false);
+  const { data, isLoading } = useAdminUsers(page, search, tag);
+  const { data: allTags } = useCustomerTags();
+
+  async function handleExport() {
+    setExporting(true);
+    try {
+      await downloadCsv('/admin/customers/export', { search: search.trim(), tag }, 'customers.csv');
+    } catch {
+      toast.error('Export failed');
+    } finally {
+      setExporting(false);
+    }
+  }
   const currentUserId = useAuthStore((s) => s.user?.id);
   const updateUser = useUpdateAdminUser();
 
@@ -45,14 +69,34 @@ export default function UsersAdminPage() {
         <p className="text-xs text-gray-500 mt-0.5">Browse registered accounts, contact details, and administration access levels.</p>
       </div>
 
-      <div className="relative w-full sm:max-w-xs">
-        <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-        <input
-          placeholder="Search by name, email or phone..."
-          value={search}
-          onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-          className="w-full pl-9 pr-4 py-2 text-xs border rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-primary-light"
-        />
+      <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
+        <div className="relative w-full sm:max-w-xs">
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            placeholder="Search by name, email or phone..."
+            value={search}
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            className="w-full pl-9 pr-4 py-2 text-xs border rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-primary-light"
+          />
+        </div>
+        <select
+          value={tag}
+          onChange={(e) => { setTag(e.target.value); setPage(1); }}
+          className="border rounded-lg px-2.5 py-2 text-xs bg-white"
+          aria-label="Filter by tag"
+        >
+          <option value="">All tags</option>
+          {(allTags ?? []).map((t) => (
+            <option key={t} value={t}>{t}</option>
+          ))}
+        </select>
+        <button
+          onClick={handleExport}
+          disabled={exporting}
+          className="sm:ml-auto px-3.5 py-2 border bg-white text-gray-700 hover:bg-gray-50 text-xs rounded-lg font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
+        >
+          {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Export CSV
+        </button>
       </div>
 
       {/* Role Descriptions Banner */}
@@ -86,6 +130,7 @@ export default function UsersAdminPage() {
               <th className="px-5 py-3.5 font-semibold text-xs">Customer Name</th>
               <th className="px-5 py-3.5 font-semibold text-xs">Registered Email Address</th>
               <th className="px-5 py-3.5 font-semibold text-xs">Contact Number</th>
+              <th className="px-5 py-3.5 font-semibold text-xs">Orders</th>
               <th className="px-5 py-3.5 font-semibold text-xs">Account Authorization Level</th>
               <th className="px-5 py-3.5 font-semibold text-xs">Login Status</th>
               <th className="px-5 py-3.5 font-semibold text-xs">Account Created On</th>
@@ -94,16 +139,23 @@ export default function UsersAdminPage() {
           </thead>
           <tbody>
             {isLoading ? (
-              <tr><td colSpan={8} className="px-5 py-12 text-center text-gray-400">Loading accounts register...</td></tr>
+              <tr><td colSpan={9} className="px-5 py-12 text-center text-gray-400">Loading accounts register...</td></tr>
             ) : data?.items?.length === 0 ? (
-              <tr><td colSpan={8} className="px-5 py-12 text-center text-gray-400">No registered users found.</td></tr>
+              <tr><td colSpan={9} className="px-5 py-12 text-center text-gray-400">No registered users found.</td></tr>
             ) : (
               data?.items?.map((u: AdminUser) => (
                 <tr key={u.id} className="border-b last:border-0 hover:bg-gray-50/50 transition-colors">
                   <td className="px-5 py-3.5 text-gray-400 font-semibold">#{u.id}</td>
-                  <td className="px-5 py-3.5 font-semibold text-gray-900">{u.full_name}</td>
+                  <td className="px-5 py-3.5">
+                    <Link to={`/admin/customers/${u.id}`} className="font-semibold text-gray-900 hover:text-primary hover:underline">{u.full_name}</Link>
+                    <TagChips tags={u.tags} />
+                  </td>
                   <td className="px-5 py-3.5 text-gray-700">{u.email}</td>
                   <td className="px-5 py-3.5 text-gray-500">{u.phone || '—'}</td>
+                  <td className="px-5 py-3.5 text-xs">
+                    <span className="font-semibold text-gray-900">{u.orders_count}</span>
+                    <span className="text-gray-400"> · {formatMoney(u.total_spent)}</span>
+                  </td>
                   <td className="px-5 py-3.5">
                     <span className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full ${
                       u.is_admin ? 'bg-purple-100 text-purple-800' : 'bg-gray-100 text-gray-700'
@@ -172,12 +224,14 @@ export default function UsersAdminPage() {
           data?.items?.map((u: AdminUser) => (
             <div key={u.id} className="bg-white rounded-xl border p-3 shadow-sm space-y-1.5">
               <div className="flex items-center justify-between">
-                <p className="text-sm font-semibold text-gray-900">{u.full_name || 'Anonymous User'}</p>
+                <Link to={`/admin/customers/${u.id}`} className="text-sm font-semibold text-gray-900 hover:text-primary">{u.full_name || 'Anonymous User'}</Link>
                 <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${u.is_admin ? 'bg-purple-100 text-purple-700' : 'bg-gray-100 text-gray-600'}`}>
                   {u.is_admin ? 'Admin' : 'User'}
                 </span>
               </div>
               <p className="text-xs text-gray-500 truncate">{u.email}</p>
+              <p className="text-[11px] text-gray-500">{u.orders_count} orders · {formatMoney(u.total_spent)}</p>
+              <TagChips tags={u.tags} />
               <div className="flex items-center justify-between mt-1 pt-1.5 border-t border-gray-100 text-[11px] text-gray-400 font-medium">
                 <span>📞 {u.phone || 'No phone'}</span>
                 <span>Created {u.created_at ? new Date(u.created_at).toLocaleDateString() : '—'}</span>
