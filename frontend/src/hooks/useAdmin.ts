@@ -21,6 +21,45 @@ export function useAdminStats() {
     },  });
 }
 
+export type DashboardRange = 'today' | '7d' | '30d' | '90d' | 'custom';
+
+export interface DashboardParams {
+  range: DashboardRange;
+  date_from?: string;
+  date_to?: string;
+}
+
+export interface DashboardMetric {
+  value: number;
+  previous: number;
+  change_pct: number | null;
+}
+
+export interface AdminDashboard {
+  range: DashboardRange;
+  date_from: string;
+  date_to: string;
+  previous_from: string;
+  previous_to: string;
+  metrics: Record<'revenue' | 'orders' | 'average_order_value' | 'items_sold' | 'new_customers', DashboardMetric>;
+  series: { date: string; revenue: number; orders: number }[];
+  top_products: { id: number; name: string; image: string | null; quantity: number; revenue: number }[];
+}
+
+export function useAdminDashboard(params: DashboardParams) {
+  const ready = params.range !== 'custom' || (!!params.date_from && !!params.date_to && params.date_from <= params.date_to);
+  return useQuery({
+    queryKey: ['admin', 'dashboard', params],
+    queryFn: async () => {
+      const query = params.range === 'custom' ? params : { range: params.range };
+      const { data } = await api.get<AdminDashboard>('/admin/dashboard', { params: query });
+      return data;
+    },
+    enabled: ready,
+    placeholderData: (prev) => prev,
+  });
+}
+
 export interface AdminOrderFilters {
   status?: string;
   search?: string;

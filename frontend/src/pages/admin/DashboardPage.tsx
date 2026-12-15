@@ -1,6 +1,7 @@
 import { DollarSign, Package, ShoppingCart, Users, ArrowRight, IndianRupee, ShieldAlert } from 'lucide-react';
 import { useAdminStats, useAdminOrders, useAdminCounts } from '@/hooks/useAdmin';
 import Spinner from '@/components/ui/Spinner';
+import DashboardAnalytics from '@/components/admin/DashboardAnalytics';
 import { Link } from 'react-router-dom';
 import type { Order } from '@/types';
 
@@ -104,6 +105,8 @@ export default function DashboardPage() {
             ))}
         </div>
       )}
+
+      <DashboardAnalytics />
 
       {/* Quick Action Buttons */}
       <div className="bg-white rounded-xl border p-4 shadow-sm space-y-2">

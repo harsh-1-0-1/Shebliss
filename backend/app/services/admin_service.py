@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,6 +10,7 @@ from app.db.models import (
     DamageClaimStatus,
     InquiryStatus,
     Order,
+    OrderItem,
     OrderStatus,
     PaymentStatus,
     Product,
@@ -17,6 +18,7 @@ from app.db.models import (
     ReviewStatus,
     User,
 )
+from app.services.admin_order_service import IST
 from app.services.settings_service import LOW_STOCK_THRESHOLD
 from app.utils.image_upload import resolve_image_url
 
@@ -237,3 +239,125 @@ async def search(db: AsyncSession, q: str, limit: int = 5) -> dict:
 
 async def get_order_status(db: AsyncSession, order_id: int) -> OrderStatus | None:
     return (await db.execute(select(Order.status).where(Order.id == order_id))).scalar_one_or_none()
+
+
+DASHBOARD_RANGES = {"today": 1, "7d": 7, "30d": 30, "90d": 90}
+MAX_DASHBOARD_DAYS = 366
+
+
+def resolve_dashboard_range(
+    range_key: str, date_from: date | None = None, date_to: date | None = None, today: date | None = None,
+) -> tuple[date, date]:
+    today = today or datetime.now(IST).date()
+    if range_key == "custom":
+        if not date_from or not date_to:
+            raise ValueError("date_from and date_to are required for a custom range")
+        if date_from > date_to:
+            raise ValueError("date_from must be on or before date_to")
+        if (date_to - date_from).days + 1 > MAX_DASHBOARD_DAYS:
+            raise ValueError(f"Custom range cannot exceed {MAX_DASHBOARD_DAYS} days")
+        return date_from, date_to
+    days = DASHBOARD_RANGES.get(range_key)
+    if not days:
+        raise ValueError(f"Unknown range '{range_key}'")
+    return today - timedelta(days=days - 1), today
+
+
+def _ist_bounds(date_from: date, date_to: date) -> tuple[datetime, datetime]:
+    return (
+        datetime.combine(date_from, time.min, tzinfo=IST),
+        datetime.combine(date_to + timedelta(days=1), time.min, tzinfo=IST),
+    )
+
+
+def _ist_date(value: datetime) -> date:
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(IST).date()
+
+
+def _metric(value: float, previous: float) -> dict:
+    change = round((value - previous) / previous * 100, 1) if previous else None
+    return {"value": value, "previous": previous, "change_pct": change}
+
+
+async def _period_totals(db: AsyncSession, start: datetime, end: datetime) -> dict:
+    in_range = (Order.created_at >= start, Order.created_at < end)
+    paid = (*in_range, Order.payment_status == PaymentStatus.PAID)
+    placed = (*in_range, Order.status != OrderStatus.CANCELLED)
+
+    revenue, paid_orders = (await db.execute(
+        select(func.coalesce(func.sum(Order.total_amount), 0), func.count(Order.id)).where(*paid)
+    )).one()
+    orders = await _count(db, select(func.count()).select_from(Order).where(*placed))
+    items_sold = (await db.execute(
+        select(func.coalesce(func.sum(OrderItem.quantity), 0))
+        .join(Order, OrderItem.order_id == Order.id)
+        .where(*placed)
+    )).scalar() or 0
+    new_customers = await _count(
+        db, select(func.count()).select_from(User).where(User.created_at >= start, User.created_at < end)
+    )
+    revenue = round(float(revenue), 2)
+    return {
+        "revenue": revenue,
+        "orders": orders,
+        "average_order_value": round(revenue / paid_orders, 2) if paid_orders else 0.0,
+        "items_sold": int(items_sold),
+        "new_customers": new_customers,
+    }
+
+
+async def get_dashboard(db: AsyncSession, date_from: date, date_to: date) -> dict:
+    days = (date_to - date_from).days + 1
+    prev_from = date_from - timedelta(days=days)
+    prev_to = date_from - timedelta(days=1)
+    start, end = _ist_bounds(date_from, date_to)
+
+    current = await _period_totals(db, start, end)
+    previous = await _period_totals(db, *_ist_bounds(prev_from, prev_to))
+
+    series = {date_from + timedelta(days=i): {"revenue": 0.0, "orders": 0} for i in range(days)}
+    rows = (await db.execute(
+        select(Order.created_at, Order.total_amount, Order.payment_status)
+        .where(Order.created_at >= start, Order.created_at < end, Order.status != OrderStatus.CANCELLED)
+    )).all()
+    for created_at, amount, payment_status in rows:
+        bucket = series.get(_ist_date(created_at))
+        if bucket is None:
+            continue
+        bucket["orders"] += 1
+        if payment_status == PaymentStatus.PAID:
+            bucket["revenue"] += float(amount or 0)
+
+    line_revenue = func.sum(OrderItem.unit_price * OrderItem.quantity)
+    top = (await db.execute(
+        select(Product.id, Product.name, Product.images, func.sum(OrderItem.quantity), line_revenue)
+        .join(OrderItem, OrderItem.product_id == Product.id)
+        .join(Order, OrderItem.order_id == Order.id)
+        .where(Order.created_at >= start, Order.created_at < end, Order.payment_status == PaymentStatus.PAID)
+        .group_by(Product.id)
+        .order_by(line_revenue.desc())
+        .limit(5)
+    )).all()
+
+    return {
+        "date_from": date_from,
+        "date_to": date_to,
+        "previous_from": prev_from,
+        "previous_to": prev_to,
+        "metrics": {key: _metric(current[key], previous[key]) for key in current},
+        "series": [
+            {"date": day, "revenue": round(v["revenue"], 2), "orders": v["orders"]} for day, v in series.items()
+        ],
+        "top_products": [
+            {
+                "id": pid,
+                "name": name,
+                "image": resolve_image_url(images[0]) if images else None,
+                "quantity": int(qty or 0),
+                "revenue": round(float(rev or 0), 2),
+            }
+            for pid, name, images, qty, rev in top
+        ],
+    }

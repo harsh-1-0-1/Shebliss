@@ -320,3 +320,123 @@ async def test_order_filters_export_and_abandoned(client: AsyncClient):
     )
     abandoned = (await client.get("/api/v1/admin/abandoned-checkouts", headers=_auth(admin))).json()
     assert [o["id"] for o in abandoned["items"]] == [order_id]
+
+
+async def _add_order(source_id: int, *, days_ago: int, total: float, quantity: int, status=None, paid: bool = True) -> int:
+    from datetime import datetime, timedelta, timezone
+
+    from app.db.models import Order, OrderItem, OrderStatus, PaymentStatus
+
+    async with test_session_factory() as db:
+        source = (await db.execute(select(Order).where(Order.id == source_id))).scalar_one()
+        item = (await db.execute(select(OrderItem).where(OrderItem.order_id == source_id))).scalars().first()
+        order = Order(
+            user_id=source.user_id,
+            address_id=source.address_id,
+            status=status or OrderStatus.CONFIRMED,
+            total_amount=total,
+            subtotal=total,
+            discount_amount=0.0,
+            payment_method="razorpay",
+            payment_status=PaymentStatus.PAID if paid else PaymentStatus.PENDING,
+            created_at=datetime.now(timezone.utc) - timedelta(days=days_ago),
+        )
+        db.add(order)
+        await db.flush()
+        db.add(OrderItem(order_id=order.id, product_id=item.product_id, quantity=quantity, unit_price=total / quantity))
+        await db.commit()
+        return order.id
+
+
+async def _mark_paid(order_id: int) -> None:
+    from sqlalchemy import update
+
+    from app.db.models import Order, PaymentStatus
+
+    async with test_session_factory() as db:
+        await db.execute(update(Order).where(Order.id == order_id).values(payment_status=PaymentStatus.PAID))
+        await db.commit()
+
+
+async def test_dashboard_compares_with_previous_period(client: AsyncClient):
+    from app.db.models import OrderStatus
+
+    admin = await _register_and_make_admin(client)
+    order_id, product, _ = await _place_cod_order(client, admin, quantity=2)
+    await _mark_paid(order_id)
+    await _add_order(order_id, days_ago=10, total=299.0, quantity=1)
+    await _add_order(order_id, days_ago=0, total=1000.0, quantity=4, status=OrderStatus.CANCELLED, paid=False)
+    await _add_order(order_id, days_ago=40, total=5000.0, quantity=5)
+
+    resp = await client.get("/api/v1/admin/dashboard", params={"range": "7d"}, headers=_auth(admin))
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    m = data["metrics"]
+
+    assert m["revenue"] == {"value": 598.0, "previous": 299.0, "change_pct": 100.0}
+    assert m["orders"] == {"value": 1, "previous": 1, "change_pct": 0.0}
+    assert m["items_sold"] == {"value": 2, "previous": 1, "change_pct": 100.0}
+    assert m["average_order_value"]["value"] == 598.0
+    assert m["new_customers"]["previous"] == 0
+    assert m["new_customers"]["change_pct"] is None
+
+    assert len(data["series"]) == 7
+    assert data["series"][-1]["date"] == data["date_to"]
+    assert data["series"][-1] == {"date": data["date_to"], "revenue": 598.0, "orders": 1}
+    assert sum(d["orders"] for d in data["series"]) == 1
+
+    assert [(p["id"], p["quantity"], p["revenue"]) for p in data["top_products"]] == [(product["id"], 2, 598.0)]
+
+
+async def test_dashboard_custom_range(client: AsyncClient):
+    from datetime import date, timedelta
+
+    admin = await _register_and_make_admin(client)
+    order_id, _, _ = await _place_cod_order(client, admin)
+    await _mark_paid(order_id)
+    await _add_order(order_id, days_ago=40, total=500.0, quantity=1)
+
+    today = date.today()
+    params = {
+        "range": "custom",
+        "date_from": str(today - timedelta(days=45)),
+        "date_to": str(today - timedelta(days=30)),
+    }
+    resp = await client.get("/api/v1/admin/dashboard", params=params, headers=_auth(admin))
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert len(data["series"]) == 16
+    assert data["previous_to"] == str(today - timedelta(days=46))
+    assert data["metrics"]["revenue"]["value"] == 500.0
+    assert data["metrics"]["revenue"]["change_pct"] is None
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"range": "custom"},
+        {"range": "custom", "date_from": "2026-02-10", "date_to": "2026-02-01"},
+        {"range": "custom", "date_from": "2024-01-01", "date_to": "2026-01-01"},
+    ],
+)
+async def test_dashboard_rejects_bad_custom_range(client: AsyncClient, params: dict):
+    admin = await _register_and_make_admin(client)
+    resp = await client.get("/api/v1/admin/dashboard", params=params, headers=_auth(admin))
+    assert resp.status_code == 400
+
+
+async def test_dashboard_requires_admin(client: AsyncClient):
+    token = await _register_user(client)
+    resp = await client.get("/api/v1/admin/dashboard", headers=_auth(token))
+    assert resp.status_code == 403
+
+
+async def test_resolve_dashboard_range_presets():
+    from datetime import date
+
+    from app.services.admin_service import resolve_dashboard_range
+
+    today = date(2026, 3, 15)
+    assert resolve_dashboard_range("today", today=today) == (today, today)
+    assert resolve_dashboard_range("7d", today=today) == (date(2026, 3, 9), today)
+    assert resolve_dashboard_range("90d", today=today) == (date(2025, 12, 16), today)

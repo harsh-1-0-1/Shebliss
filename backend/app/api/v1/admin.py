@@ -1,5 +1,6 @@
 import math
 from datetime import date, datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from loguru import logger
@@ -8,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.security import require_admin
 from app.db.models import User
 from app.db.session import get_db
-from app.schemas.admin import NotificationReadRequest
+from app.schemas.admin import DashboardResponse, NotificationReadRequest
 from app.schemas.order import (
     AdminOrderResponse,
     OrderFulfilRequest,
@@ -28,6 +29,21 @@ async def get_stats(
     db: AsyncSession = Depends(get_db),
 ):
     return await admin_service.get_stats(db)
+
+
+@router.get("/dashboard", response_model=DashboardResponse)
+async def get_dashboard(
+    range_key: Literal["today", "7d", "30d", "90d", "custom"] = Query("30d", alias="range"),
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        start, end = admin_service.resolve_dashboard_range(range_key, date_from, date_to)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"range": range_key, **await admin_service.get_dashboard(db, start, end)}
 
 
 @router.get("/counts")
