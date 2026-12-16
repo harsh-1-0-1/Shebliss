@@ -15,6 +15,8 @@ export interface DiscountQuote {
   discounts: DiscountLine[];
   discount_total: number;
   free_shipping: boolean;
+  shipping: number;
+  free_shipping_threshold: number;
   total: number;
   code_applied: boolean;
   code_error: string | null;

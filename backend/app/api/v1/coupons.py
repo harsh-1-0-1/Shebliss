@@ -15,7 +15,7 @@ from app.schemas.coupon import (
     DiscountQuoteRequest,
     DiscountQuoteResponse,
 )
-from app.services import coupon_service
+from app.services import coupon_service, shipping_service
 
 public_router = APIRouter(prefix="/coupons", tags=["coupons"])
 admin_router = APIRouter(prefix="/admin/coupons", tags=["admin-coupons"])
@@ -61,12 +61,16 @@ async def quote(
         code_error = str(exc)
         outcome = await coupon_service.evaluate(db, lines, user_id=user_id)
     discount_total = outcome.discount_total
+    discounted = round(max(outcome.subtotal - discount_total, 0.0), 2)
+    shipping, threshold = await shipping_service.shipping_for(db, discounted, outcome.free_shipping)
     return DiscountQuoteResponse(
         subtotal=outcome.subtotal,
         discounts=coupon_service.outcome_lines(outcome),
         discount_total=discount_total,
         free_shipping=outcome.free_shipping,
-        total=round(max(outcome.subtotal - discount_total, 0.0), 2),
+        shipping=shipping,
+        free_shipping_threshold=threshold,
+        total=round(discounted + shipping, 2),
         code_applied=any(not d.automatic for d in outcome.applied),
         code_error=code_error,
         message=outcome.message,

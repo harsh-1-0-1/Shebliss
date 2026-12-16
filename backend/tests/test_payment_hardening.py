@@ -26,6 +26,20 @@ from tests.conftest import (
 
 pytestmark = pytest.mark.asyncio
 
+
+@pytest.fixture(autouse=True)
+async def _no_shipping_charge():
+    from sqlalchemy import update
+
+    from app.db.models import StoreSettings
+    from app.services import settings_service
+    from tests.conftest import test_session_factory
+
+    async with test_session_factory() as db:
+        await settings_service.get_or_create_settings(db)
+        await db.execute(update(StoreSettings).values(flat_shipping_rate=0))
+        await db.commit()
+
 WEBHOOK_SECRET = "test_webhook_secret"
 
 

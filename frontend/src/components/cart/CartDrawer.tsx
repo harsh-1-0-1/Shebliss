@@ -36,7 +36,8 @@ export default function CartDrawer() {
     catch { toast.error('Failed to remove'); }
   }
 
-  const shipping = quote?.free_shipping || total >= 999 ? 0 : 99;
+  const shipping = quote?.shipping ?? 0;
+  const freeShippingAt = quote?.free_shipping_threshold ?? 0;
 
   return (
     <>
@@ -153,8 +154,8 @@ export default function CartDrawer() {
                 {shipping === 0 ? 'Free' : format(shipping)}
               </span>
             </div>
-            {shipping > 0 && (
-              <p className="text-[11px] text-[#767676] font-body">Free shipping on orders over {format(999)}</p>
+            {shipping > 0 && freeShippingAt > 0 && (
+              <p className="text-[11px] text-[#767676] font-body">Free shipping on orders of {format(freeShippingAt)} or more</p>
             )}
             {quote?.discounts.filter((d) => d.amount > 0).map((d) => (
               <div key={d.coupon_id} className="flex justify-between text-[13px] font-body text-emerald-700">

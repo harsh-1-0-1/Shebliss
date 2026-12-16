@@ -20,7 +20,7 @@ from app.db.models import (
     Refund,
 )
 from app.schemas.order import DirectCheckoutItem
-from app.services import coupon_service
+from app.services import coupon_service, shipping_service
 from app.services.cart_service import options_key, resolve_variant_details
 
 
@@ -208,7 +208,9 @@ async def checkout(
         user_id=user_id,
     )
     discount_amount = outcome.discount_total
-    total_amount = round(max(subtotal - discount_amount, 0.0), 2)
+    discounted = round(max(subtotal - discount_amount, 0.0), 2)
+    shipping_amount, _ = await shipping_service.shipping_for(db, discounted, outcome.free_shipping)
+    total_amount = round(discounted + shipping_amount, 2)
 
     order = Order(
         user_id=user_id,
@@ -218,6 +220,7 @@ async def checkout(
         discount_amount=discount_amount,
         coupon_code=outcome.label,
         discount_lines=coupon_service.outcome_lines(outcome) or None,
+        shipping_amount=shipping_amount,
         payment_method=payment_method,
         payment_status=PaymentStatus.PENDING,
         address_id=address_id,
@@ -287,7 +290,9 @@ async def direct_checkout(
         user_id=user_id,
     )
     discount_amount = outcome.discount_total
-    total_amount = round(max(subtotal - discount_amount, 0.0), 2)
+    discounted = round(max(subtotal - discount_amount, 0.0), 2)
+    shipping_amount, _ = await shipping_service.shipping_for(db, discounted, outcome.free_shipping)
+    total_amount = round(discounted + shipping_amount, 2)
 
     order = Order(
         user_id=user_id,
@@ -297,6 +302,7 @@ async def direct_checkout(
         discount_amount=discount_amount,
         coupon_code=outcome.label,
         discount_lines=coupon_service.outcome_lines(outcome) or None,
+        shipping_amount=shipping_amount,
         payment_method=payment_method,
         payment_status=PaymentStatus.PENDING,
         address_id=address_id,

@@ -99,6 +99,7 @@ class OrderResponse(BaseModel):
     shipped_at: datetime | None = None
     delivered_at: datetime | None = None
     discount_lines: list[dict] | None = None
+    shipping_amount: float = 0
     reminder_sent_at: datetime | None = None
     user: OrderUserResponse | None = None
     address: OrderAddressResponse | None = None

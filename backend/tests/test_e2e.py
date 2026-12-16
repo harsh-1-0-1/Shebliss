@@ -121,7 +121,7 @@ async def test_full_happy_path(client: AsyncClient, monkeypatch):
             "payment": {
                 "entity": {
                     "id": razorpay_payment_id,
-                    "amount": 89700,
+                    "amount": 97200,
                     "notes": {
                         "order_id": str(order_id),
                         "source": "cart",

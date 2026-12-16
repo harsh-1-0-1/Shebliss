@@ -120,7 +120,8 @@ async def test_quote_applies_automatic_and_reports_code_conflicts(client: AsyncC
     auto = (await client.post("/api/v1/coupons/quote", json={"items": items})).json()
     assert auto["subtotal"] == 598.0
     assert [(d["label"], d["amount"], d["automatic"]) for d in auto["discounts"]] == [("Winter sale", 119.6, True)]
-    assert auto["total"] == 478.4
+    assert auto["total"] == 553.4
+    assert auto["shipping"] == 75.0
 
     conflict = (await client.post("/api/v1/coupons/quote", json={"items": items, "coupon_code": "ten"})).json()
     assert [d["label"] for d in conflict["discounts"]] == ["Winter sale"]
@@ -180,7 +181,7 @@ async def test_checkout_records_bxgy_and_once_per_customer(client: AsyncClient):
     assert first.status_code == 201, first.text
     order = (await client.get(f"/api/v1/orders/{first.json()['order_id']}", headers=_auth(token))).json()
     assert order["discount_amount"] == 299.0
-    assert order["total_amount"] == 598.0
+    assert order["total_amount"] == 673.0
     assert order["coupon_code"] == "B2G1"
     assert order["discount_lines"][0]["coupon_id"] == offer["id"]
 
@@ -202,7 +203,7 @@ async def test_checkout_applies_automatic_discount_without_code(client: AsyncCli
     assert resp.status_code == 201, resp.text
     order = (await client.get(f"/api/v1/orders/{resp.json()['order_id']}", headers=_auth(token))).json()
     assert order["discount_amount"] == 100.0
-    assert order["total_amount"] == 498.0
+    assert order["total_amount"] == 573.0
     assert order["coupon_code"] == "Flat 100 off"
 
 

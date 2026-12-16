@@ -51,6 +51,7 @@ export function orderSubtotal(order: Order): number {
 }
 
 export function shippingCharge(order: Order): number {
+  if (order.shipping_amount != null) return order.shipping_amount;
   const diff = order.total_amount - (orderSubtotal(order) - (order.discount_amount ?? 0));
   return Math.max(0, Math.round(diff * 100) / 100);
 }

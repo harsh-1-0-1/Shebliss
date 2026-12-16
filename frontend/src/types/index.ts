@@ -250,6 +250,7 @@ export interface Order {
   delivered_at?: string | null;
   discount_lines?: { coupon_id: number; label: string; code: string | null; amount: number; free_shipping: boolean; automatic: boolean }[] | null;
   reminder_sent_at?: string | null;
+  shipping_amount?: number;
   user: OrderUser | null;
   address: Address | null;
   items: OrderItem[];

@@ -143,6 +143,8 @@ class DiscountQuoteResponse(BaseModel):
     discounts: list[DiscountLine]
     discount_total: float
     free_shipping: bool
+    shipping: float = 0
+    free_shipping_threshold: int = 0
     total: float
     code_applied: bool = False
     code_error: Optional[str] = None

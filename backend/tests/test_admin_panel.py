@@ -373,16 +373,16 @@ async def test_dashboard_compares_with_previous_period(client: AsyncClient):
     data = resp.json()
     m = data["metrics"]
 
-    assert m["revenue"] == {"value": 598.0, "previous": 299.0, "change_pct": 100.0}
+    assert m["revenue"] == {"value": 673.0, "previous": 299.0, "change_pct": 125.1}
     assert m["orders"] == {"value": 1, "previous": 1, "change_pct": 0.0}
     assert m["items_sold"] == {"value": 2, "previous": 1, "change_pct": 100.0}
-    assert m["average_order_value"]["value"] == 598.0
+    assert m["average_order_value"]["value"] == 673.0
     assert m["new_customers"]["previous"] == 0
     assert m["new_customers"]["change_pct"] is None
 
     assert len(data["series"]) == 7
     assert data["series"][-1]["date"] == data["date_to"]
-    assert data["series"][-1] == {"date": data["date_to"], "revenue": 598.0, "orders": 1}
+    assert data["series"][-1] == {"date": data["date_to"], "revenue": 673.0, "orders": 1}
     assert sum(d["orders"] for d in data["series"]) == 1
 
     assert [(p["id"], p["quantity"], p["revenue"]) for p in data["top_products"]] == [(product["id"], 2, 598.0)]
@@ -630,7 +630,7 @@ async def test_customer_detail_note_tags_and_export(client: AsyncClient):
     assert detail.status_code == 200, detail.text
     data = detail.json()
     assert data["orders_count"] == 1
-    assert data["total_spent"] == 598.0
+    assert data["total_spent"] == 673.0
     assert data["orders"][0]["id"] == order_id
     assert data["orders"][0]["item_count"] == 2
     assert len(data["addresses"]) == 1
@@ -650,7 +650,7 @@ async def test_customer_detail_note_tags_and_export(client: AsyncClient):
 
     tagged = await client.get("/api/v1/admin/users", params={"tag": "vip"}, headers=_auth(admin))
     assert [u["id"] for u in tagged.json()["items"]] == [user_id]
-    assert tagged.json()["items"][0]["total_spent"] == 598.0
+    assert tagged.json()["items"][0]["total_spent"] == 673.0
     none = await client.get("/api/v1/admin/users", params={"tag": "retail"}, headers=_auth(admin))
     assert none.json()["items"] == []
 
@@ -662,7 +662,7 @@ async def test_customer_detail_note_tags_and_export(client: AsyncClient):
     assert lines[0] == "Name,Email,Phone,Orders,Total spent,Created,Tags"
     assert len(lines) == 2
     assert lines[1].endswith('"vip, wholesale"')
-    assert ",1,598.0," in lines[1]
+    assert ",1,673.0," in lines[1]
 
     missing = await client.get("/api/v1/admin/customers/99999", headers=_auth(admin))
     assert missing.status_code == 404

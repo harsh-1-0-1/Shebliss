@@ -205,6 +205,7 @@ class Order(Base):
     coupon_code: Mapped[str | None] = mapped_column(String(50), nullable=True)
     discount_amount: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     discount_lines: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    shipping_amount: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     subtotal: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     courier: Mapped[str | None] = mapped_column(String(100), nullable=True)

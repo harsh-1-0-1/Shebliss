@@ -259,7 +259,6 @@ export default function CheckoutPage() {
   const [form, setForm] = useState<AddressFormState>(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [summaryOpen, setSummaryOpen] = useState(false);
-  const [shippingMethod, setShippingMethod] = useState<'standard' | 'express'>('standard');
   const [paymentMethod, setPaymentMethod] = useState<'razorpay' | 'cod'>('razorpay');
   const [billingMode, setBillingMode] = useState<'same' | 'different'>('same');
   const [paying, setPaying] = useState(false);
@@ -278,8 +277,8 @@ export default function CheckoutPage() {
   const discountLines = quote?.discounts ?? [];
   const discount = quote?.discount_total ?? 0;
   const couponCode = quote?.code_applied ? appliedCode : null;
-  const shipping = quote?.free_shipping || subtotal >= 499 ? 0 : 49;
-  const total = Math.max(subtotal + shipping - discount, 0);
+  const shipping = quote?.shipping ?? 0;
+  const total = quote ? quote.total : subtotal;
   const addressReady = Boolean(form.address && form.city && form.state && form.pincode && form.phone);
 
   useEffect(() => {
@@ -521,17 +520,11 @@ export default function CheckoutPage() {
           <section className="mt-7 space-y-3">
             <h2 className="text-base sm:text-lg font-bold text-gray-900">Shipping method</h2>
             {addressReady ? (
-              <div className="overflow-hidden rounded-lg border border-gray-200">
-                {[
-                  ['standard', 'Standard Delivery', '3-5 Days', shipping === 0 ? 'Free' : money(shipping)],
-                  ['express', 'Express Delivery', '1-2 Days', money(99)],
-                ].map(([value, title, subtitle, price]) => (
-                  <label key={value} className={`flex cursor-pointer items-center gap-3 border-b border-gray-200 p-3 last:border-0 text-sm ${shippingMethod === value ? 'border-primary bg-primary/5' : ''}`}>
-                    <input type="radio" name="shipping" checked={shippingMethod === value} onChange={() => setShippingMethod(value as 'standard' | 'express')} className="h-4 w-4 accent-primary" />
-                    <span className="flex-1"><span className="block font-semibold text-gray-950">{title}</span><span className="text-xs text-gray-500">{subtitle}</span></span>
-                    <span className="font-semibold text-gray-950">{price}</span>
-                  </label>
-                ))}
+              <div className="overflow-hidden rounded-lg border border-primary bg-primary/5">
+                <div className="flex items-center gap-3 p-3 text-sm">
+                  <span className="flex-1"><span className="block font-semibold text-gray-950">Standard Delivery</span><span className="text-xs text-gray-500">3-5 Days</span></span>
+                  <span className="font-semibold text-gray-950">{shipping === 0 ? 'Free' : money(shipping)}</span>
+                </div>
               </div>
             ) : (
               <div className="rounded-lg bg-gray-50 p-4 text-sm text-gray-500">Enter your shipping address to view available shipping methods.</div>

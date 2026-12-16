@@ -172,7 +172,7 @@ async def test_checkout_applies_coupon_and_increments_usage(client: AsyncClient)
     subtotal = 2 * product["price"]
     assert order["subtotal"] == subtotal
     assert order["discount_amount"] == 50  # capped
-    assert order["total_amount"] == subtotal - 50
+    assert order["total_amount"] == subtotal - 50 + 75
     assert order["coupon_code"] == "SAVE10"
 
     # usage counter incremented
