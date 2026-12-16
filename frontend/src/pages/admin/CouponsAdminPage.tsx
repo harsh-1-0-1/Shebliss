@@ -153,13 +153,14 @@ function inputClass() {
   return 'w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary-light';
 }
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+function Field({ label, hint, group, children }: { label: string; hint?: string; group?: boolean; children: React.ReactNode }) {
+  const Wrapper = group ? 'div' : 'label';
   return (
-    <label className="block space-y-1">
+    <Wrapper className="block space-y-1" {...(group ? { role: 'group', 'aria-label': label } : {})}>
       <span className="text-xs font-semibold text-gray-700">{label}</span>
       {children}
       {hint && <span className="block text-[11px] text-gray-400">{hint}</span>}
-    </label>
+    </Wrapper>
   );
 }
 
@@ -238,7 +239,7 @@ function DiscountForm({ initial, editingId, onClose }: { initial: FormState; edi
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Field label="How it applies">
+        <Field label="How it applies" group>
           <div className="flex gap-1 bg-gray-100 p-1 rounded-lg">
             {(['code', 'automatic'] as const).map((m) => (
               <button
@@ -264,7 +265,7 @@ function DiscountForm({ initial, editingId, onClose }: { initial: FormState; edi
         )}
       </div>
 
-      <Field label="Type">
+      <Field label="Type" group>
         <div className="grid grid-cols-3 gap-2">
           {KINDS.map((k) => (
             <button
@@ -315,7 +316,7 @@ function DiscountForm({ initial, editingId, onClose }: { initial: FormState; edi
         <p className="text-xs text-gray-500 bg-gray-50 border rounded-lg p-3">Removes the shipping charge when the conditions below are met.</p>
       )}
 
-      <Field label="Applies to">
+      <Field label="Applies to" group>
         <div className="flex gap-1 bg-gray-100 p-1 rounded-lg">
           {(
             [
