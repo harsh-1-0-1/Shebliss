@@ -14,6 +14,16 @@ export interface StoreSettings {
   notify_low_stock: boolean;
   abandoned_cart_reminders_enabled: boolean;
   abandoned_cart_delay_hours: number;
+  gstin: string;
+  business_legal_name: string;
+  business_address: string;
+  business_state: string;
+  prices_include_gst: boolean;
+  default_gst_rate: number;
+  ga4_measurement_id: string;
+  gtm_container_id: string;
+  meta_pixel_id: string;
+  search_console_verification: string;
   meta_title: string;
   meta_description: string;
   primary_color: string;

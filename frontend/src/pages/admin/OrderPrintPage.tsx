@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { useAdminOrder } from '@/hooks/useAdmin';
+import { useAdminOrder, useInvoiceTax } from '@/hooks/useAdmin';
 import { useSettings } from '@/hooks/useSettings';
 import { formatSelectedOptions } from '@/lib/variantDisplay';
 import { APP_NAME } from '@/lib/branding';
@@ -11,19 +11,22 @@ export default function OrderPrintPage() {
   const [params] = useSearchParams();
   const type = params.get('type') === 'packing' ? 'packing' : 'invoice';
   const { data: order, isLoading, isError } = useAdminOrder(Number(id) || null);
-  const { data: store } = useSettings();
+  const { data: store, isLoading: storeLoading } = useSettings();
+  const { data: tax, isLoading: taxLoading } = useInvoiceTax(Number(id) || null, type === 'invoice');
 
   useEffect(() => {
-    if (!order || !store) return;
+    if (!order || storeLoading || (type === 'invoice' && taxLoading)) return;
     document.title = `${type === 'invoice' ? 'Invoice' : 'Packing slip'} #${order.id}`;
     const t = setTimeout(() => window.print(), 400);
     return () => clearTimeout(t);
-  }, [order, store, type]);
+  }, [order, storeLoading, taxLoading, type]);
 
   if (isLoading) return <p className="p-10 text-sm text-gray-500">Loading...</p>;
   if (isError || !order) return <p className="p-10 text-sm text-gray-500">Order not found, or you are not signed in as an admin.</p>;
 
   const storeName = store?.store_name || APP_NAME;
+  const gst = type === 'invoice' && tax?.gstin ? tax : null;
+  const hsnByItem = new Map((gst?.lines ?? []).map((l) => [l.order_item_id, l]));
   const addr = order.address;
   const date = new Date(order.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
   const shipping = shippingCharge(order);
@@ -38,11 +41,15 @@ export default function OrderPrintPage() {
         <div className="flex justify-between items-start border-b pb-5">
           <div>
             <h1 className="text-2xl font-bold">{storeName}</h1>
-            {store?.warehouse_address && <p className="text-xs text-gray-600 whitespace-pre-line mt-1">{store.warehouse_address}</p>}
+            {gst && gst.legal_name !== storeName && <p className="text-xs font-semibold text-gray-700 mt-0.5">{gst.legal_name}</p>}
+            {(gst?.address || store?.warehouse_address) && (
+              <p className="text-xs text-gray-600 whitespace-pre-line mt-1">{gst?.address || store?.warehouse_address}</p>
+            )}
+            {gst && <p className="text-xs font-semibold text-gray-800 mt-1">GSTIN: {gst.gstin}</p>}
             <p className="text-xs text-gray-600 mt-1">{[store?.support_email, store?.support_phone].filter(Boolean).join(' · ')}</p>
           </div>
           <div className="text-right">
-            <p className="text-lg font-bold uppercase tracking-wide">{type === 'invoice' ? 'Invoice' : 'Packing slip'}</p>
+            <p className="text-lg font-bold uppercase tracking-wide">{type === 'invoice' ? (gst ? 'Tax invoice' : 'Invoice') : 'Packing slip'}</p>
             <p className="text-xs text-gray-600 mt-1">Order #{order.id}</p>
             <p className="text-xs text-gray-600">{date}</p>
           </div>
@@ -85,6 +92,7 @@ export default function OrderPrintPage() {
           <thead>
             <tr className="border-b text-left text-[11px] uppercase text-gray-500">
               <th className="py-2">Item</th>
+              {gst && <th className="py-2 w-20">HSN</th>}
               <th className="py-2 text-center w-16">Qty</th>
               {type === 'invoice' && <th className="py-2 text-right w-24">Price</th>}
               {type === 'invoice' && <th className="py-2 text-right w-24">Total</th>}
@@ -99,6 +107,7 @@ export default function OrderPrintPage() {
                     {item.product_name ?? `Product #${item.product_id}`}
                     {opts && <span className="block text-[11px] text-gray-500">{opts}</span>}
                   </td>
+                  {gst && <td className="py-2.5 text-xs">{hsnByItem.get(item.id)?.hsn ?? '—'}</td>}
                   <td className="py-2.5 text-center">{item.quantity}</td>
                   {type === 'invoice' && <td className="py-2.5 text-right">{formatMoney(item.unit_price)}</td>}
                   {type === 'invoice' && <td className="py-2.5 text-right">{formatMoney(item.unit_price * item.quantity)}</td>}
@@ -121,6 +130,65 @@ export default function OrderPrintPage() {
                 <div className="flex justify-between text-gray-600"><dt>Refunded</dt><dd>-{formatMoney(order.partial_refund_amount)}</dd></div>
               )}
             </dl>
+          </div>
+        )}
+
+        {gst && (
+          <div className="mt-8">
+            <p className="text-[11px] font-bold uppercase text-gray-500 mb-2">
+              GST breakup · {gst.supply_type === 'intra_state' ? 'Intra-state supply (CGST + SGST)' : 'Inter-state supply (IGST)'}
+            </p>
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b text-left text-[10px] uppercase text-gray-500">
+                  <th className="py-1.5">HSN</th>
+                  <th className="py-1.5 text-right">Rate</th>
+                  <th className="py-1.5 text-right">Taxable value</th>
+                  {gst.supply_type === 'intra_state' ? (
+                    <>
+                      <th className="py-1.5 text-right">CGST</th>
+                      <th className="py-1.5 text-right">SGST</th>
+                    </>
+                  ) : (
+                    <th className="py-1.5 text-right">IGST</th>
+                  )}
+                </tr>
+              </thead>
+              <tbody>
+                {gst.lines.map((l) => (
+                  <tr key={l.order_item_id} className="border-b">
+                    <td className="py-1.5">{l.hsn ?? '—'}</td>
+                    <td className="py-1.5 text-right">{l.rate}%</td>
+                    <td className="py-1.5 text-right">{formatMoney(l.taxable_value)}</td>
+                    {gst.supply_type === 'intra_state' ? (
+                      <>
+                        <td className="py-1.5 text-right">{formatMoney(l.cgst)}</td>
+                        <td className="py-1.5 text-right">{formatMoney(l.sgst)}</td>
+                      </>
+                    ) : (
+                      <td className="py-1.5 text-right">{formatMoney(l.igst)}</td>
+                    )}
+                  </tr>
+                ))}
+                <tr className="font-semibold">
+                  <td className="py-1.5" colSpan={2}>Total</td>
+                  <td className="py-1.5 text-right">{formatMoney(gst.taxable_value)}</td>
+                  {gst.supply_type === 'intra_state' ? (
+                    <>
+                      <td className="py-1.5 text-right">{formatMoney(gst.cgst)}</td>
+                      <td className="py-1.5 text-right">{formatMoney(gst.sgst)}</td>
+                    </>
+                  ) : (
+                    <td className="py-1.5 text-right">{formatMoney(gst.igst)}</td>
+                  )}
+                </tr>
+              </tbody>
+            </table>
+            <p className="text-[10px] text-gray-500 mt-1.5">
+              {gst.tax_collected_in_total
+                ? `Prices include GST. Total tax included in this invoice: ${formatMoney(gst.total_tax)}.`
+                : `Prices exclude GST. GST of ${formatMoney(gst.total_tax)} is shown for reference and was not added to the amount charged.`}
+            </p>
           </div>
         )}
 

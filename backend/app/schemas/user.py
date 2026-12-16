@@ -23,6 +23,7 @@ class UserResponse(BaseModel):
     phone: str | None
     is_active: bool
     is_admin: bool
+    is_staff: bool = False
     created_at: datetime
 
     model_config = {"from_attributes": True}

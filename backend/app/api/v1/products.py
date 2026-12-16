@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rate_limit import limiter
-from app.core.security import require_admin
+from app.core.security import require_staff_or_admin
 from app.db.session import get_db
 from app.schemas.product import (
     FAQItem,
@@ -83,7 +83,7 @@ async def list_products(
 async def upload_variant_image(
     image: UploadFile = File(...),
     product_id: Optional[int] = Form(default=None),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     """Upload an image used by a product variant (option, combo, etc.).
 
@@ -109,7 +109,7 @@ async def upload_variant_image(
 async def upload_product_image(
     image: UploadFile = File(...),
     product_id: Optional[int] = Form(default=None),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     """Upload a product image.
     
@@ -136,7 +136,7 @@ async def upload_product_image(
 async def get_product_raw(
     product_id: int,
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     """Return product raw data for admin editing.
     
@@ -228,7 +228,7 @@ async def bulk_import_validate(
     source_file: UploadFile = File(..., alias="csv_file"),
     images_zip: UploadFile | None = File(None),
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     """Dry-run a bulk import: row-level errors only, no writes and no downloads.
 
@@ -252,7 +252,7 @@ async def bulk_import(
     row_start: int = Form(0, ge=0),
     row_limit: int | None = Form(None, ge=1),
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     """Create/update products from a CSV or XLSX, one transaction per row.
 
@@ -270,7 +270,7 @@ async def bulk_import(
 @router.get("/admin", response_model=ProductListResponse)
 async def admin_list_products(
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
     search: str | None = None,
     category_slug: str | None = None,
     status: Annotated[Literal["all", "active", "inactive"], Query()] = "all",
@@ -301,7 +301,7 @@ async def set_product_active(
     product_id: int,
     body: ProductActiveUpdate,
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     product = await product_service.get_product_by_id(db, product_id)
     if not product:
@@ -342,7 +342,7 @@ async def create_product(
     image_urls: Annotated[str, Form()] = "[]",
     images: list[UploadFile] = File(default=[]),
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     try:
         submitted_image_urls = json.loads(image_urls)
@@ -418,7 +418,7 @@ async def update_product(
     product_id: int,
     body: ProductUpdate,
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     product = await product_service.get_product_by_id(db, product_id)
     if not product:
@@ -455,7 +455,7 @@ async def update_product(
 async def delete_product(
     product_id: int,
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     product = await product_service.get_product_by_id(db, product_id)
     if not product:

@@ -105,6 +105,7 @@ async def update_user(
     *,
     is_active: bool | None = None,
     is_admin: bool | None = None,
+    is_staff: bool | None = None,
 ) -> User | None:
     result = await db.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
@@ -114,6 +115,8 @@ async def update_user(
         user.is_active = is_active
     if is_admin is not None:
         user.is_admin = is_admin
+    if is_staff is not None:
+        user.is_staff = is_staff
     await db.flush()
     return user
 

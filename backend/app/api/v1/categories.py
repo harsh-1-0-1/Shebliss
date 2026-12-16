@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import require_admin
+from app.core.security import require_staff_or_admin
 from app.db.session import get_db
 from app.schemas.category import (
     CategoryCreate,
@@ -36,7 +36,7 @@ async def list_categories(response: Response, db: AsyncSession = Depends(get_db)
 @router.get("/admin", response_model=list[CategoryTree])
 async def list_categories_admin(
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     cats = await category_service.get_all_categories_include_inactive(db)
     return category_service.build_tree(cats)
@@ -68,7 +68,7 @@ def _flatten(nodes: list[CategoryTree]) -> list[CategoryTree]:
 async def create_category(
     body: CategoryCreate,
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     try:
         if body.image_url is not None:
@@ -87,7 +87,7 @@ async def upload_category_image(
     category_id: int,
     image: UploadFile,
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     cat = await category_service.get_category_by_id(db, category_id)
     if not cat:
@@ -109,7 +109,7 @@ async def update_category(
     category_id: int,
     body: CategoryUpdate,
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     cat = await category_service.get_category_by_id(db, category_id)
     if not cat:
@@ -127,7 +127,7 @@ async def update_category(
 async def delete_category(
     category_id: int,
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     cat = await category_service.get_category_by_id(db, category_id)
     if not cat:

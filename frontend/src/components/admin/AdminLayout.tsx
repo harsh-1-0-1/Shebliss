@@ -4,12 +4,10 @@ import { MoreHorizontal, Search, X } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
 import { useAdminCounts, type AdminCounts } from '@/hooks/useAdmin';
-import { ADMIN_NAV, ADMIN_SETTINGS_NAV, isNavActive, type AdminNavItem } from './adminNav';
+import { ADMIN_SETTINGS_NAV, isNavActive, navForUser, staffCanOpen, type AdminNavItem } from './adminNav';
 import CommandPalette from './CommandPalette';
 import NotificationBell from './NotificationBell';
 import Spinner from '@/components/ui/Spinner';
-
-const MOBILE_TABS = ADMIN_NAV.slice(0, 3);
 
 function Badge({ count }: { count?: number }) {
   if (!count) return null;
@@ -20,7 +18,7 @@ function Badge({ count }: { count?: number }) {
   );
 }
 
-function NavLinks({ pathname, counts, onNavigate }: { pathname: string; counts?: AdminCounts; onNavigate?: () => void }) {
+function NavLinks({ pathname, counts, onNavigate, isAdmin }: { pathname: string; counts?: AdminCounts; onNavigate?: () => void; isAdmin: boolean }) {
   function renderItem(item: AdminNavItem) {
     const active = isNavActive(pathname, item);
     const selfActive = item.to === '/admin' ? active : pathname === item.to;
@@ -63,8 +61,8 @@ function NavLinks({ pathname, counts, onNavigate }: { pathname: string; counts?:
 
   return (
     <>
-      <nav className="space-y-0.5">{ADMIN_NAV.map(renderItem)}</nav>
-      <div className="mt-auto pt-3 border-t">{renderItem(ADMIN_SETTINGS_NAV)}</div>
+      <nav className="space-y-0.5">{navForUser(isAdmin).map(renderItem)}</nav>
+      {isAdmin && <div className="mt-auto pt-3 border-t">{renderItem(ADMIN_SETTINGS_NAV)}</div>}
     </>
   );
 }
@@ -75,12 +73,15 @@ export default function AdminLayout() {
   const [moreOpen, setMoreOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const isAdmin = !!user?.is_admin;
+  const canEnter = isAdmin || !!user?.is_staff;
+  const nav = navForUser(isAdmin);
+  const mobileTabs = nav.slice(0, 3);
   const { data: counts } = useAdminCounts();
 
   useBodyScrollLock(moreOpen);
 
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!canEnter) return;
     function onKey(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -89,10 +90,11 @@ export default function AdminLayout() {
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isAdmin]);
+  }, [canEnter]);
 
-  if (!isAdmin && isUserLoading) return <Spinner className="py-32" />;
-  if (!isAdmin) return <Navigate to="/" replace />;
+  if (!canEnter && isUserLoading) return <Spinner className="py-32" />;
+  if (!canEnter) return <Navigate to="/" replace />;
+  if (!isAdmin && !staffCanOpen(pathname)) return <Navigate to="/admin/orders" replace />;
 
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -104,7 +106,7 @@ export default function AdminLayout() {
           {user?.full_name && <p className="text-[11px] text-gray-500 truncate mt-0.5">{user.full_name}</p>}
         </div>
         <div className="flex-1 flex flex-col p-2 overflow-y-auto">
-          <NavLinks pathname={pathname} counts={counts} />
+          <NavLinks pathname={pathname} counts={counts} isAdmin={isAdmin} />
         </div>
       </aside>
 
@@ -128,7 +130,7 @@ export default function AdminLayout() {
 
       <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t z-40 safe-bottom">
         <div className="flex items-center justify-around h-14">
-          {MOBILE_TABS.map((n) => {
+          {mobileTabs.map((n) => {
             const active = isNavActive(pathname, n);
             const count = n.badge ? counts?.[n.badge] : undefined;
             return (
@@ -150,7 +152,7 @@ export default function AdminLayout() {
           <button
             onClick={() => setMoreOpen(true)}
             className={`flex flex-col items-center justify-center gap-0.5 w-16 touch-target ${
-              [...ADMIN_NAV.slice(3), ADMIN_SETTINGS_NAV].some((m) => isNavActive(pathname, m)) ? 'text-primary' : 'text-gray-400'
+              [...nav.slice(3), ...(isAdmin ? [ADMIN_SETTINGS_NAV] : [])].some((m) => isNavActive(pathname, m)) ? 'text-primary' : 'text-gray-400'
             }`}
           >
             <MoreHorizontal size={20} />
@@ -168,7 +170,7 @@ export default function AdminLayout() {
               <button onClick={() => setMoreOpen(false)} className="p-2 touch-target"><X size={18} /></button>
             </div>
             <div className="p-3 overflow-y-auto flex flex-col">
-              <NavLinks pathname={pathname} counts={counts} onNavigate={() => setMoreOpen(false)} />
+              <NavLinks pathname={pathname} counts={counts} isAdmin={isAdmin} onNavigate={() => setMoreOpen(false)} />
             </div>
           </div>
         </>

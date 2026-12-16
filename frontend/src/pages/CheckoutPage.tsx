@@ -89,7 +89,7 @@ type AddressFormState = {
 
 const emptyForm: AddressFormState = {
   contact: '',
-  newsletter: true,
+  newsletter: false,
   country: 'India',
   firstName: '',
   lastName: '',
@@ -409,6 +409,10 @@ export default function CheckoutPage() {
         
         await useAuthStore.getState().guestCheckoutAuth(email, fullName, phone);
         currentUser = useAuthStore.getState().user;
+      }
+
+      if (form.newsletter && form.contact.trim()) {
+        api.post('/newsletter/subscribe', { email: form.contact.trim(), source: 'checkout' }).catch(() => undefined);
       }
 
       const savedAddress = await createAddress.mutateAsync({

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import require_admin
+from app.core.security import require_admin, require_staff_or_admin
 from app.db.models import ReviewStatus, User
 from app.db.session import get_db
 from app.schemas.admin import (
@@ -22,6 +22,7 @@ from app.schemas.admin import (
     StockUpdate,
     StockUpdateResult,
 )
+from app.schemas.content import InvoiceTax
 from app.schemas.newsletter import NewsletterListResponse
 from app.schemas.order import (
     AdminOrderResponse,
@@ -41,6 +42,8 @@ from app.services import (
     email_service,
     newsletter_service,
     reminder_service,
+    settings_service,
+    tax_service,
 )
 from app.services.settings_service import LOW_STOCK_THRESHOLD
 
@@ -72,7 +75,7 @@ async def get_dashboard(
 
 @router.get("/counts")
 async def get_counts(
-    _admin: User = Depends(require_admin),
+    _admin: User = Depends(require_staff_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
     return await admin_service.get_counts(db)
@@ -81,16 +84,19 @@ async def get_counts(
 @router.get("/search")
 async def search(
     q: str = Query(..., min_length=1, max_length=100),
-    _admin: User = Depends(require_admin),
+    user: User = Depends(require_staff_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    return await admin_service.search(db, q)
+    results = await admin_service.search(db, q)
+    if not user.is_admin:
+        results["customers"] = []
+    return results
 
 
 @router.get("/notifications")
 async def list_notifications(
     limit: int = Query(20, ge=1, le=50),
-    _admin: User = Depends(require_admin),
+    _admin: User = Depends(require_staff_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
     items, unread = await admin_notification_service.list_notifications(db, limit=limit)
@@ -114,7 +120,7 @@ async def list_notifications(
 @router.post("/notifications/read", status_code=204)
 async def mark_notifications_read(
     body: NotificationReadRequest,
-    _admin: User = Depends(require_admin),
+    _admin: User = Depends(require_staff_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
     await admin_notification_service.mark_read(db, body.ids)
@@ -147,7 +153,7 @@ async def list_orders(
     filters: dict = Depends(_order_filters),
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
-    _admin: User = Depends(require_admin),
+    _admin: User = Depends(require_staff_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
     orders, total = await admin_order_service.list_orders(db, page=page, limit=limit, **filters)
@@ -195,7 +201,7 @@ async def list_abandoned_checkouts(
 @router.get("/orders/{order_id}", response_model=AdminOrderResponse)
 async def get_order(
     order_id: int,
-    _admin: User = Depends(require_admin),
+    _admin: User = Depends(require_staff_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
     order = await admin_order_service.get_order(db, order_id)
@@ -226,9 +232,11 @@ async def _run_action(coro):
 async def update_order_status(
     order_id: int,
     body: OrderStatusUpdate,
-    admin: User = Depends(require_admin),
+    admin: User = Depends(require_staff_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
+    if not admin.is_admin and body.status == "cancelled":
+        raise HTTPException(status_code=403, detail="Only admins can cancel orders")
     previous = await admin_service.get_order_status(db, order_id)
     order = await _run_action(admin_order_service.update_status(db, order_id, body.status, _actor(admin)))
     if previous != order.status:
@@ -240,7 +248,7 @@ async def update_order_status(
 async def fulfil_order(
     order_id: int,
     body: OrderFulfilRequest,
-    admin: User = Depends(require_admin),
+    admin: User = Depends(require_staff_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
     previous = await admin_service.get_order_status(db, order_id)
@@ -282,7 +290,7 @@ async def refund_order(
 async def add_order_note(
     order_id: int,
     body: OrderNoteRequest,
-    admin: User = Depends(require_admin),
+    admin: User = Depends(require_staff_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
     return await _run_action(admin_order_service.add_note(db, order_id, body.note, _actor(admin)))
@@ -305,7 +313,7 @@ async def list_users(
         "items": [
             {
                 "id": u.id, "email": u.email, "full_name": u.full_name,
-                "phone": u.phone, "is_active": u.is_active, "is_admin": u.is_admin,
+                "phone": u.phone, "is_active": u.is_active, "is_admin": u.is_admin, "is_staff": u.is_staff,
                 "created_at": u.created_at.isoformat() if u.created_at else None,
                 "tags": u.tags or [],
                 "orders_count": stats[u.id]["orders_count"],
@@ -331,14 +339,15 @@ async def update_user(
 
     is_active = body.get("is_active")
     is_admin = body.get("is_admin")
-    if is_active is None and is_admin is None:
-        raise HTTPException(status_code=400, detail="Provide is_active and/or is_admin")
-    for value in (is_active, is_admin):
+    is_staff = body.get("is_staff")
+    if is_active is None and is_admin is None and is_staff is None:
+        raise HTTPException(status_code=400, detail="Provide is_active, is_admin and/or is_staff")
+    for value in (is_active, is_admin, is_staff):
         if value is not None and not isinstance(value, bool):
-            raise HTTPException(status_code=400, detail="is_active and is_admin must be booleans")
+            raise HTTPException(status_code=400, detail="is_active, is_admin and is_staff must be booleans")
 
     user = await admin_service.update_user(
-        db, user_id, is_active=is_active, is_admin=is_admin
+        db, user_id, is_active=is_active, is_admin=is_admin, is_staff=is_staff
     )
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -350,6 +359,7 @@ async def update_user(
         "phone": user.phone,
         "is_active": user.is_active,
         "is_admin": user.is_admin,
+        "is_staff": user.is_staff,
         "created_at": user.created_at.isoformat() if user.created_at else None,
     }
 
@@ -366,7 +376,7 @@ def _csv_response(content: str, name: str) -> Response:
 @router.post("/products/bulk", response_model=ProductBulkResult)
 async def bulk_update_products(
     body: ProductBulkAction,
-    _admin: User = Depends(require_admin),
+    _admin: User = Depends(require_staff_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
     try:
@@ -398,7 +408,7 @@ async def list_inventory(
     low_stock: bool = Query(False),
     page: int = Query(1, ge=1),
     limit: int = Query(50, ge=1, le=200),
-    _admin: User = Depends(require_admin),
+    _admin: User = Depends(require_staff_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
     items, total = await admin_product_service.list_inventory(
@@ -417,7 +427,7 @@ async def list_inventory(
 async def update_stock(
     product_id: int,
     body: StockUpdate,
-    _admin: User = Depends(require_admin),
+    _admin: User = Depends(require_staff_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
     try:
@@ -435,7 +445,7 @@ async def list_reviews(
     search: str | None = Query(None, max_length=100),
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
-    _admin: User = Depends(require_admin),
+    _admin: User = Depends(require_staff_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
     items, total, counts = await admin_review_service.list_reviews(
@@ -460,7 +470,7 @@ REVIEW_ACTION_STATUS = {
 @router.post("/reviews/bulk")
 async def bulk_update_reviews(
     body: ReviewBulkAction,
-    _admin: User = Depends(require_admin),
+    _admin: User = Depends(require_staff_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
     if body.action == "delete":
@@ -497,6 +507,7 @@ def _customer_detail(user: User, orders: list, stats: dict) -> dict:
         "phone": user.phone,
         "is_active": user.is_active,
         "is_admin": user.is_admin,
+        "is_staff": user.is_staff,
         "created_at": user.created_at,
         "admin_note": user.admin_note,
         "tags": user.tags or [],
@@ -590,3 +601,16 @@ async def export_newsletter_subscribers(
     db: AsyncSession = Depends(get_db),
 ):
     return _csv_response(await newsletter_service.export_csv(db, search=search, status=status), "newsletter")
+
+
+@router.get("/orders/{order_id}/invoice-tax", response_model=InvoiceTax)
+async def get_invoice_tax(
+    order_id: int,
+    _staff: User = Depends(require_staff_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    order = await admin_order_service.get_order(db, order_id)
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    store = await settings_service.get_or_create_settings(db)
+    return await tax_service.invoice_tax(db, store, order)

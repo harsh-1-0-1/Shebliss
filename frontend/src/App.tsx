@@ -22,6 +22,7 @@ import NotFoundPage from '@/pages/NotFoundPage';
 import WishlistPage from '@/pages/WishlistPage';
 import BlogListPage from '@/pages/BlogListPage';
 import BlogDetailPage from '@/pages/BlogDetailPage';
+import CmsPage from '@/pages/CmsPage';
 import CorporateGiftingPage from '@/pages/CorporateGiftingPage';
 import DamageReplacementPage from '@/pages/DamageReplacementPage';
 import MyDamageClaimsPage from '@/pages/MyDamageClaimsPage';
@@ -40,6 +41,9 @@ import CustomerDetailAdminPage from '@/pages/admin/CustomerDetailAdminPage';
 import InventoryAdminPage from '@/pages/admin/InventoryAdminPage';
 import ReviewsAdminPage from '@/pages/admin/ReviewsAdminPage';
 import NewsletterAdminPage from '@/pages/admin/NewsletterAdminPage';
+import PagesAdminPage from '@/pages/admin/PagesAdminPage';
+import MenusAdminPage from '@/pages/admin/MenusAdminPage';
+import MediaAdminPage from '@/pages/admin/MediaAdminPage';
 import BannersAdminPage from '@/pages/admin/BannersAdminPage';
 import BlogAdminPage from '@/pages/admin/BlogAdminPage';
 import StoriesAdminPage from '@/pages/admin/StoriesAdminPage';
@@ -115,6 +119,7 @@ export default function App() {
               <Route path="/" element={<HomePage />} />
               <Route path="/products" element={<ProductsPage />} />
               <Route path="/products/:slug" element={<ProductDetailPage />} />
+              <Route path="/pages/:slug" element={<CmsPage />} />
               <Route path="/category/:slug" element={<ProductsPage />} />
               <Route path="/shop-by-color" element={<ShopByColorPage />} />
               <Route path="/colour/:slug" element={<ColourProductsPage />} />
@@ -150,6 +155,9 @@ export default function App() {
                 <Route path="corporate" element={<CorporateAdminPage />} />
                 <Route path="coupons" element={<CouponsAdminPage />} />
                 <Route path="newsletter" element={<NewsletterAdminPage />} />
+                <Route path="pages" element={<PagesAdminPage />} />
+                <Route path="menus" element={<MenusAdminPage />} />
+                <Route path="media" element={<MediaAdminPage />} />
                 <Route path="damage-claims" element={<DamageClaimsAdminPage />} />
                 <Route path="settings" element={<SettingsAdminPage />} />
               </Route>

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { useAuthStore } from '@/store/authStore';
 import {
   ArrowLeft,
   Banknote,
@@ -211,6 +212,7 @@ export default function OrderDetailAdminPage() {
   const { data: order, isLoading, isError } = useAdminOrder(orderId);
   const updateStatus = useUpdateOrderStatus();
   const markPaid = useMarkOrderPaid();
+  const isAdmin = useAuthStore((st) => !!st.user?.is_admin);
   const [modal, setModal] = useState<'fulfil' | 'refund' | null>(null);
 
   if (isLoading) return <Spinner className="py-20" />;
@@ -246,8 +248,8 @@ export default function OrderDetailAdminPage() {
 
   const cancelled = order.status === 'cancelled';
   const canFulfil = !cancelled && order.status !== 'delivered' && (order.payment_method === 'cod' || order.payment_status === 'paid');
-  const canRefund = order.payment_method === 'razorpay' && !!order.payment_id && ['paid', 'partially_refunded'].includes(order.payment_status);
-  const canCollect = order.payment_method === 'cod' && order.payment_status !== 'paid' && !cancelled;
+  const canRefund = isAdmin && order.payment_method === 'razorpay' && !!order.payment_id && ['paid', 'partially_refunded'].includes(order.payment_status);
+  const canCollect = isAdmin && order.payment_method === 'cod' && order.payment_status !== 'paid' && !cancelled;
   const subtotal = orderSubtotal(order);
   const shipping = shippingCharge(order);
   const itemCount = order.items.reduce((n, i) => n + i.quantity, 0);
@@ -279,7 +281,7 @@ export default function OrderDetailAdminPage() {
               <RotateCcw size={14} /> Refund
             </button>
           )}
-          {!cancelled && order.status !== 'delivered' && (
+          {isAdmin && !cancelled && order.status !== 'delivered' && (
             <button
               disabled={busy}
               onClick={() => changeStatus('cancelled', 'Cancel this order? Stock goes back to inventory and the customer is emailed. This cannot be reopened.')}

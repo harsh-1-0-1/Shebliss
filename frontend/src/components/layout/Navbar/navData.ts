@@ -1,4 +1,6 @@
 import { useCategories } from '@/hooks/useCategories';
+import { useMenu } from '@/hooks/useContent';
+import type { MenuLink } from '@/hooks/useContent';
 import type { Banner, Category } from '@/types';
 
 export interface DropdownLink {
@@ -50,9 +52,20 @@ export function buildNavItems(categories: Category[]): NavItemDef[] {
   return [...categoryItems, ...SITE_NAV_ITEMS];
 }
 
+export function menuToNavItems(menu: MenuLink[]): NavItemDef[] {
+  return menu.map((item) => ({
+    label: item.label,
+    href: item.href,
+    groups: item.children.length > 0
+      ? [[{ links: item.children.map((c) => ({ label: c.label, href: c.href })) }]]
+      : undefined,
+  }));
+}
+
 export function useNavItems(): NavItemDef[] {
   const { data: categories = [] } = useCategories();
-  return buildNavItems(categories);
+  const { data: headerMenu = [] } = useMenu('header');
+  return headerMenu.length > 0 ? menuToNavItems(headerMenu) : buildNavItems(categories);
 }
 
 export const WHATSAPP_NUMBER = '917083883105';

@@ -162,6 +162,7 @@ class CustomerDetail(BaseModel):
     phone: str | None
     is_active: bool
     is_admin: bool
+    is_staff: bool = False
     created_at: datetime | None
     admin_note: str | None
     tags: list[str]

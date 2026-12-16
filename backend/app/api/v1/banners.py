@@ -6,7 +6,7 @@ from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import require_admin
+from app.core.security import require_staff_or_admin
 from app.db.models import Banner
 from app.db.session import get_db
 from app.schemas.banner import VALID_PLACEMENTS, BannerOut, BannerReorderRequest
@@ -53,7 +53,7 @@ async def get_banners(
 
 
 @router.get("/config")
-async def get_banner_config(_admin=Depends(require_admin)):
+async def get_banner_config(_admin=Depends(require_staff_or_admin)):
     return {"cloudinary_enabled": False}
 
 
@@ -64,7 +64,7 @@ async def get_banner_config(_admin=Depends(require_admin)):
 async def admin_list_banners(
     placement: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     stmt = select(Banner).order_by(Banner.placement, Banner.position)
     if placement:
@@ -77,7 +77,7 @@ async def admin_list_banners(
 async def admin_get_banner(
     banner_id: int,
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     banner = await db.get(Banner, banner_id)
     if not banner:
@@ -104,7 +104,7 @@ async def create_banner(
     image_url_manual: Optional[str] = Form(None),
     image: Optional[UploadFile] = File(None),
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     if placement not in VALID_PLACEMENTS:
         raise HTTPException(422, detail=f"Invalid banner placement: {placement}")
@@ -159,7 +159,7 @@ async def update_banner(
     image_url_manual: Optional[str] = Form(None),
     image: Optional[UploadFile] = File(None),
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     banner = await db.get(Banner, banner_id)
     if not banner:
@@ -223,7 +223,7 @@ async def update_banner(
 async def delete_banner(
     banner_id: int,
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     banner = await db.get(Banner, banner_id)
     if not banner:
@@ -241,7 +241,7 @@ async def delete_banner(
 async def toggle_banner(
     banner_id: int,
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     banner = await db.get(Banner, banner_id)
     if not banner:
@@ -257,7 +257,7 @@ async def toggle_banner(
 async def reorder_banners(
     body: BannerReorderRequest,
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     placements_affected: set[str] = set()
     for item in body.items:

@@ -34,6 +34,7 @@ class User(Base):
     phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_staff: Mapped[bool] = mapped_column(Boolean, default=False)
     google_id: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
     admin_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     tags: Mapped[list | None] = mapped_column(JSON, nullable=True)
@@ -55,6 +56,8 @@ class Category(Base):
     image_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    hsn_code: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    gst_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     parent: Mapped["Category | None"] = relationship(
         back_populates="children", remote_side="Category.id"
@@ -504,6 +507,18 @@ class StoreSettings(Base):
     abandoned_cart_reminders_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     abandoned_cart_delay_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=4)
 
+    gstin: Mapped[str] = mapped_column(String(15), nullable=False, default="")
+    business_legal_name: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    business_address: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    business_state: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    prices_include_gst: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    default_gst_rate: Mapped[float] = mapped_column(Float, nullable=False, default=18.0)
+
+    ga4_measurement_id: Mapped[str] = mapped_column(String(30), nullable=False, default="")
+    gtm_container_id: Mapped[str] = mapped_column(String(30), nullable=False, default="")
+    meta_pixel_id: Mapped[str] = mapped_column(String(30), nullable=False, default="")
+    search_console_verification: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+
     # SEO
     meta_title: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     meta_description: Mapped[str] = mapped_column(Text, nullable=False, default="")
@@ -543,3 +558,44 @@ class AdminNotification(Base):
     link: Mapped[str | None] = mapped_column(String(255), nullable=True)
     is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+
+
+class Page(Base):
+    __tablename__ = "pages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    slug: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    is_published: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    seo_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    seo_description: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class MenuItem(Base):
+    __tablename__ = "menu_items"
+    __table_args__ = (Index("ix_menu_items_menu_parent", "menu", "parent_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    menu: Mapped[str] = mapped_column(String(20), nullable=False)
+    label: Mapped[str] = mapped_column(String(120), nullable=False)
+    link_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    target_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    parent_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("menu_items.id", ondelete="CASCADE"), nullable=True
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class MediaAsset(Base):
+    __tablename__ = "media_assets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    key: Mapped[str] = mapped_column(String(512), unique=True, index=True, nullable=False)
+    filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    content_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)

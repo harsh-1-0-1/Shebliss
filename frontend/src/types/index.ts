@@ -5,6 +5,7 @@ export interface User {
   phone: string | null;
   is_active: boolean;
   is_admin: boolean;
+  is_staff?: boolean;
 }
 
 export interface Category {
@@ -15,6 +16,8 @@ export interface Category {
   image_url: string | null;
   is_active: boolean;
   sort_order: number;
+  hsn_code?: string | null;
+  gst_rate?: number | null;
   children?: Category[];
 }
 
@@ -439,6 +442,16 @@ export interface StoreSettings {
   notify_low_stock: boolean;
   abandoned_cart_reminders_enabled: boolean;
   abandoned_cart_delay_hours: number;
+  gstin: string;
+  business_legal_name: string;
+  business_address: string;
+  business_state: string;
+  prices_include_gst: boolean;
+  default_gst_rate: number;
+  ga4_measurement_id: string;
+  gtm_container_id: string;
+  meta_pixel_id: string;
+  search_console_verification: string;
   meta_title: string;
   meta_description: string;
   primary_color: string;

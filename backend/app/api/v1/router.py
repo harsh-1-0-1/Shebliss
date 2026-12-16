@@ -9,6 +9,7 @@ from app.api.v1 import (
     cart,
     categories,
     color_families,
+    content,
     corporate_inquiries,
     coupons,
     damage_claims,
@@ -40,6 +41,8 @@ api_router.include_router(corporate_inquiries.router)
 api_router.include_router(coupons.public_router)
 api_router.include_router(coupons.admin_router)
 api_router.include_router(newsletter.router)
+api_router.include_router(content.public_router)
+api_router.include_router(content.admin_router)
 api_router.include_router(admin.router)
 api_router.include_router(blog.router)
 api_router.include_router(banners.router)

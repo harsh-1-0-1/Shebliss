@@ -7,6 +7,7 @@ import { APP_NAME } from '@/lib/branding';
 import { useAuthStore } from '@/store/authStore';
 import { useCategories } from '@/hooks/useCategories';
 import { categoryLink, sortByMenuOrder, WHATSAPP_NUMBER } from '@/components/layout/Navbar/navData';
+import { useMenu, usePolicyPages } from '@/hooks/useContent';
 
 const STATIC_COLUMNS = [
   {
@@ -65,9 +66,17 @@ export default function Footer() {
   const [subscribing, setSubscribing] = useState(false);
   const { data: categories = [] } = useCategories();
   const collectionLinks = sortByMenuOrder(categories).slice(0, 6).map((c) => ({ label: c.name, to: categoryLink(c) }));
-  const columns = collectionLinks.length > 0
+  const { data: footerMenu = [] } = useMenu('footer');
+  const { data: policies = [] } = usePolicyPages();
+  const defaultColumns = collectionLinks.length > 0
     ? [{ title: 'Collections', links: collectionLinks }, ...STATIC_COLUMNS]
     : STATIC_COLUMNS;
+  const columns = footerMenu.length > 0
+    ? footerMenu.slice(0, 4).map((item) => ({
+      title: item.label,
+      links: item.children.length ? item.children.map((c) => ({ label: c.label, to: c.href })) : [{ label: item.label, to: item.href }],
+    }))
+    : defaultColumns;
 
   function handleTrackOrder() {
     if (user) { navigate('/orders'); }
@@ -179,7 +188,16 @@ export default function Footer() {
       {/* Bottom bar */}
       <div className="border-t border-white/10">
         <div className="mx-auto px-6 sm:px-10 lg:px-16 xl:px-24 py-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-white/30">
-          <span>© {new Date().getFullYear()} {APP_NAME}. All rights reserved. Thinking Web Technology</span>
+          <div className="flex flex-col sm:flex-row items-center gap-x-4 gap-y-2">
+            <span>© {new Date().getFullYear()} {APP_NAME}. All rights reserved. Thinking Web Technology</span>
+            {policies.length > 0 && (
+              <nav aria-label="Policies" className="flex flex-wrap justify-center gap-x-3 gap-y-1">
+                {policies.map((p) => (
+                  <Link key={p.slug} to={`/pages/${p.slug}`} className="hover:text-white transition-colors">{p.title}</Link>
+                ))}
+              </nav>
+            )}
+          </div>
           <div className="flex items-center gap-2">
             {['VISA', 'MASTERCARD', 'UPI', 'RAZORPAY'].map((m) => (
               <span key={m} className="px-2 py-0.5 border border-white/10 text-[10px] font-bold tracking-wider">{m}</span>

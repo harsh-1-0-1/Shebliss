@@ -168,6 +168,7 @@ export interface AdminUser {
   phone: string | null;
   is_active: boolean;
   is_admin: boolean;
+  is_staff: boolean;
   created_at: string | null;
   tags: string[];
   orders_count: number;
@@ -221,6 +222,7 @@ export interface CustomerDetail {
   phone: string | null;
   is_active: boolean;
   is_admin: boolean;
+  is_staff: boolean;
   created_at: string | null;
   admin_note: string | null;
   tags: string[];
@@ -401,11 +403,14 @@ export function useBulkReviews() {
 export function useUpdateAdminUser() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, body }: { id: number; body: { is_active?: boolean; is_admin?: boolean } }) => {
+    mutationFn: async ({ id, body }: { id: number; body: { is_active?: boolean; is_admin?: boolean; is_staff?: boolean } }) => {
       const { data } = await api.patch(`/admin/users/${id}`, body);
       return data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'users'] }),
+    onSuccess: (_data, { id }) => {
+      qc.invalidateQueries({ queryKey: ['admin', 'users'] });
+      qc.invalidateQueries({ queryKey: ['admin', 'customer', id] });
+    },
   });
 }
 
@@ -822,5 +827,45 @@ export function useAdminOrder(id: number | null) {
       return data;
     },
     enabled: id !== null,
+  });
+}
+
+export interface InvoiceTaxLine {
+  order_item_id: number;
+  description: string;
+  hsn: string | null;
+  quantity: number;
+  rate: number;
+  taxable_value: number;
+  tax: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+}
+
+export interface InvoiceTax {
+  gstin: string | null;
+  legal_name: string;
+  address: string;
+  state: string | null;
+  prices_include_gst: boolean;
+  supply_type: 'intra_state' | 'inter_state';
+  lines: InvoiceTaxLine[];
+  taxable_value: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  total_tax: number;
+  tax_collected_in_total: boolean;
+}
+
+export function useInvoiceTax(orderId: number | null, enabled = true) {
+  return useQuery({
+    queryKey: ['admin', 'invoice-tax', orderId],
+    queryFn: async () => {
+      const { data } = await api.get<InvoiceTax>(`/admin/orders/${orderId}/invoice-tax`);
+      return data;
+    },
+    enabled: enabled && !!orderId,
   });
 }

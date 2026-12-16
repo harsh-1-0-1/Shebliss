@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Mail, Phone, Shield, X } from 'lucide-react';
+import { ArrowLeft, Briefcase, Mail, Phone, Shield, X } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { useCustomer, useUpdateCustomer } from '@/hooks/useAdmin';
+import { useCustomer, useUpdateAdminUser, useUpdateCustomer } from '@/hooks/useAdmin';
+import { useAuthStore } from '@/store/authStore';
 import type { CustomerDetail } from '@/hooks/useAdmin';
 import { ORDER_STATUS_COLORS, ORDER_STATUS_LABELS, formatDateTime, formatMoney } from '@/components/admin/orderUi';
 import { getApiErrorDetail } from '@/lib/apiError';
@@ -104,6 +105,23 @@ export default function CustomerDetailAdminPage() {
   const { id } = useParams();
   const customerId = Number(id);
   const { data: customer, isLoading, isError } = useCustomer(customerId);
+  const updateUser = useUpdateAdminUser();
+  const currentUserId = useAuthStore((st) => st.user?.id);
+
+  async function toggleStaff() {
+    if (!customer) return;
+    const next = !customer.is_staff;
+    const prompt = next
+      ? `Give ${customer.full_name} staff access? They can manage products, inventory, reviews, orders (no refunds or cancellations) and content.`
+      : `Remove staff access from ${customer.full_name}?`;
+    if (!confirm(prompt)) return;
+    try {
+      await updateUser.mutateAsync({ id: customer.id, body: { is_staff: next } });
+      toast.success(next ? 'Staff access granted' : 'Staff access removed');
+    } catch (err) {
+      toast.error(getApiErrorDetail(err, 'Could not update staff access'));
+    }
+  }
 
   if (isLoading) return <Spinner className="py-20" />;
   if (isError || !customer) {
@@ -130,8 +148,22 @@ export default function CustomerDetailAdminPage() {
               <Shield size={10} /> Admin
             </span>
           )}
+          {customer.is_staff && (
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">
+              <Briefcase size={10} /> Staff
+            </span>
+          )}
           {!customer.is_active && (
             <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-700">Locked</span>
+          )}
+          {!customer.is_admin && customer.id !== currentUserId && (
+            <button
+              onClick={toggleStaff}
+              disabled={updateUser.isPending}
+              className="ml-auto px-3 py-1.5 border bg-white rounded-lg text-xs font-semibold flex items-center gap-1.5 hover:bg-gray-50 disabled:opacity-50"
+            >
+              <Briefcase size={13} /> {customer.is_staff ? 'Remove staff access' : 'Make staff'}
+            </button>
           )}
         </div>
         <p className="text-xs text-gray-500 mt-0.5">

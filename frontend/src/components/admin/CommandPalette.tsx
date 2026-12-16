@@ -4,7 +4,8 @@ import { ArrowRight, Inbox, Loader2, Search, Tag, User } from 'lucide-react';
 import { useAdminSearch } from '@/hooks/useAdmin';
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
 import { PLACEHOLDER_IMAGE } from '@/lib/branding';
-import { ADMIN_PAGE_SHORTCUTS } from './adminNav';
+import { shortcutsForUser } from './adminNav';
+import { useAuthStore } from '@/store/authStore';
 
 interface ResultItem {
   key: string;
@@ -34,6 +35,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   const [cursor, setCursor] = useState(0);
   const debounced = useDebounced(query, 250);
   const { data, isFetching } = useAdminSearch(debounced);
+  const isAdmin = useAuthStore((st) => !!st.user?.is_admin);
 
   useBodyScrollLock(true);
 
@@ -43,7 +45,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
 
   const results = useMemo<ResultItem[]>(() => {
     const term = query.trim().toLowerCase();
-    const pages = ADMIN_PAGE_SHORTCUTS.filter(
+    const pages = shortcutsForUser(isAdmin).filter(
       (p) => !term || p.label.toLowerCase().includes(term) || p.keywords.includes(term),
     )
       .slice(0, term ? 4 : 8)
@@ -77,7 +79,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
       icon: 'customer',
     }));
     return [...orders, ...products, ...customers, ...pages];
-  }, [query, data]);
+  }, [query, data, isAdmin]);
 
   const activeIndex = Math.min(cursor, Math.max(results.length - 1, 0));
 
