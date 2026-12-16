@@ -17,6 +17,16 @@ def _auth(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
 
 
+def _png() -> bytes:
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (4, 4), (20, 120, 60)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
 async def _make_staff(client: AsyncClient, admin: str) -> str:
     token = await _register_user(client)
     me = (await client.get("/api/v1/auth/me", headers=_auth(token))).json()
@@ -216,10 +226,10 @@ async def test_media_library_lists_usage_and_guards_delete(client: AsyncClient, 
         await db.commit()
 
     up1 = await client.post(
-        "/api/v1/admin/content/media", files={"image": ("hero", b"\x89PNG", "image/png")}, headers=_auth(admin)
+        "/api/v1/admin/content/media", files={"image": ("hero", _png(), "image/png")}, headers=_auth(admin)
     )
     up2 = await client.post(
-        "/api/v1/admin/content/media", files={"image": ("spare", b"\x89PNG", "image/png")}, headers=_auth(admin)
+        "/api/v1/admin/content/media", files={"image": ("spare", _png(), "image/png")}, headers=_auth(admin)
     )
     assert up1.status_code == 201, up1.text
     bad = await client.post(

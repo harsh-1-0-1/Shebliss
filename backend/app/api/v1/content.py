@@ -153,7 +153,10 @@ async def admin_upload_media(
         raise HTTPException(status_code=400, detail="Images must be JPG, PNG, WEBP or GIF")
     if image.size is not None and image.size > MAX_MEDIA_SIZE:
         raise HTTPException(status_code=400, detail="Images must be 5MB or smaller")
-    asset = await media_service.upload(db, image)
+    try:
+        asset = await media_service.upload(db, image)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {
         "key": asset.key,
         "url": resolve_image_url(asset.key),

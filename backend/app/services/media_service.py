@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Banner, BlogPost, Category, MediaAsset, Page, Product, Story
+from app.utils.image_processing import is_readable_image
 from app.utils.image_upload import delete_image_file, extract_relative_key, resolve_image_url, upload_image_file
 
 IMAGE_EXTENSIONS = {".webp", ".jpg", ".jpeg", ".png", ".gif"}
@@ -103,6 +104,9 @@ async def list_media(
 
 
 async def upload(db: AsyncSession, file: UploadFile) -> MediaAsset:
+    if not is_readable_image(await file.read()):
+        raise ValueError("This file isn't a readable image")
+    await file.seek(0)
     key = await upload_image_file(file, folder="media")
     asset = MediaAsset(key=key, filename=(file.filename or "")[:255] or None, content_type=file.content_type, size_bytes=file.size)
     db.add(asset)
