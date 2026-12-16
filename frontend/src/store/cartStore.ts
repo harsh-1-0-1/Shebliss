@@ -27,6 +27,7 @@ interface CartState {
   total: number;
   itemCount: number;
   cartId: number | null;
+  isLoaded: boolean;
   isDrawerOpen: boolean;
   lastAddedProduct: Product | null;
   openDrawer: () => void;
@@ -51,6 +52,7 @@ function applyCart(data: Cart) {
     total: data.subtotal,
     itemCount: data.item_count,
     cartId: data.id,
+    isLoaded: true,
   };
 }
 
@@ -59,6 +61,7 @@ export const useCartStore = create<CartState>((set, get) => ({
   total: 0,
   itemCount: 0,
   cartId: null,
+  isLoaded: false,
   isDrawerOpen: false,
   lastAddedProduct: null,
 
@@ -71,7 +74,7 @@ export const useCartStore = create<CartState>((set, get) => ({
       persistGuestSession(data);
       set(applyCart(data));
     } catch {
-      // ignore
+      set({ isLoaded: true });
     }
   },
 
@@ -154,7 +157,7 @@ export const useCartStore = create<CartState>((set, get) => ({
       localStorage.removeItem(CART_SESSION_KEY);
       set(applyCart(data));
     } catch {
-      // ignore
+      set({ isLoaded: true });
     }
   },
 

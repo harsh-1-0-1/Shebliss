@@ -61,12 +61,12 @@ export interface TrustFeatureItem {
 export const TRUST_FEATURES: TrustFeatureItem[] = [
   { icon: RotateCcw, label: 'COD & Easy Returns', sub: '7-day hassle-free' },
   { icon: Zap, label: 'Express 24h Delivery', sub: 'Metro dispatch' },
-  { icon: Truck, label: 'Free Shipping', sub: 'On all orders' },
+  { icon: Truck, label: 'Free Shipping', sub: 'On orders of ₹999+' },
   { icon: ShieldCheck, label: 'Premium Quality', sub: 'Anti-tarnish finish' },
 ];
 
 export const TRUST_MARQUEE_MESSAGES = [
-  'Free Shipping on all orders',
+  'Free Shipping on orders of ₹999+',
   'COD & Easy 7-day Returns',
   'Express 24h Delivery',
   'Anti-Tarnish Premium Finish',

@@ -253,6 +253,7 @@ export default function CheckoutPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const firstInputRef = useRef<HTMLInputElement>(null);
+  const orderPlacedRef = useRef(false);
   const { user, openAuthModal } = useAuthStore();
   const cart = useCartStore();
   const createAddress = useCreateAddress();
@@ -287,9 +288,10 @@ export default function CheckoutPage() {
   }, []);
 
   useEffect(() => {
+    if (orderPlacedRef.current) return;
     if (isBuyNow && !directSession) navigate('/cart', { replace: true });
-    if (!isBuyNow && cart.items.length === 0) navigate('/cart', { replace: true });
-  }, [cart.items.length, directSession, isBuyNow, navigate]);
+    if (!isBuyNow && cart.isLoaded && cart.items.length === 0) navigate('/cart', { replace: true });
+  }, [cart.isLoaded, cart.items.length, directSession, isBuyNow, navigate]);
 
   useEffect(() => {
     if (user) {
@@ -349,6 +351,7 @@ export default function CheckoutPage() {
       notes: data.notes,
       theme: { color: '#a34a2f' },
       handler: () => {
+        orderPlacedRef.current = true;
         clearDirectCheckoutSession();
         if (!isBuyNow) cart.clearLocal();
         toast.success('Payment completed');
@@ -359,6 +362,7 @@ export default function CheckoutPage() {
   }
 
   function completeCodOrder(orderId: number) {
+    orderPlacedRef.current = true;
     clearDirectCheckoutSession();
     if (!isBuyNow) cart.clearLocal();
     toast.success('COD order placed successfully');
