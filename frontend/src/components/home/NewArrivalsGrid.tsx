@@ -8,6 +8,7 @@ import { useCurrencyStore } from '@/store/currencyStore';
 import ProductTagBadges from '@/components/product/ProductTagBadges';
 import type { Product } from '@/types';
 import OptimizedImage from '@/components/common/OptimizedImage';
+import { getApiErrorDetail } from '@/lib/apiError';
 
 const SECONDARY = '#a34a2f';
 
@@ -38,7 +39,7 @@ function ProductTile({ product }: { product: Product }) {
       await addItem(product.id, 1, product);
       toast.success(`${product.name} added to cart`);
     } catch (err: unknown) {
-      toast.error((err as { response?: { data?: { detail?: string } } }).response?.data?.detail || 'Failed to add');
+      toast.error(getApiErrorDetail(err, 'Failed to add'));
     }
   }
 

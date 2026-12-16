@@ -7,6 +7,7 @@ import { formatSelectedOptions } from '@/lib/variantDisplay';
 import { useSuggestionTiles } from '@/hooks/useSuggestionTiles';
 import { useDiscountQuote } from '@/hooks/useDiscounts';
 import OptimizedImage from '@/components/common/OptimizedImage';
+import { getApiErrorDetail } from '@/lib/apiError';
 
 function optLabel(item: ReturnType<typeof useCartStore.getState>['items'][number]) {
   if (!item.selected_options) return null;
@@ -21,7 +22,7 @@ export default function CartPage() {
 
   async function handleUpdate(id: number, qty: number) {
     try { if (qty <= 0) await removeItem(id); else await updateItem(id, qty); }
-    catch (err: unknown) { toast.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || 'Update failed'); }
+    catch (err: unknown) { toast.error(getApiErrorDetail(err, 'Update failed')); }
   }
   async function handleRemove(id: number) {
     try { await removeItem(id); toast.success('Removed from bag'); }

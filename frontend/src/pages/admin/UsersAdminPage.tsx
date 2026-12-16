@@ -6,6 +6,7 @@ import { formatMoney } from '@/components/admin/orderUi';
 import { useAuthStore } from '@/store/authStore';
 import { Shield, User as UserIcon, Lock, Unlock, Search, Download, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { getApiErrorDetail } from '@/lib/apiError';
 
 function TagChips({ tags }: { tags: string[] }) {
   if (!tags.length) return null;
@@ -52,8 +53,7 @@ export default function UsersAdminPage() {
         },
         onError: (err: unknown) => {
           toast.error(
-            (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-              'Failed to update user',
+            getApiErrorDetail(err, 'Failed to update user'),
           );
         },
       },

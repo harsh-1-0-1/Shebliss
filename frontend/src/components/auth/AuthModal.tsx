@@ -5,6 +5,7 @@ import { useAuthStore } from '@/store/authStore';
 import { useCartStore } from '@/store/cartStore';
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
 import { APP_NAME } from '@/lib/branding';
+import { getApiErrorDetail } from '@/lib/apiError';
 
 export default function AuthModal() {
   const { isAuthModalOpen, closeAuthModal, login, register, isLoading } = useAuthStore();
@@ -29,7 +30,7 @@ export default function AuthModal() {
       reset();
       if (guest) await mergeCart(guest); else await fetchCart();
     } catch (err: unknown) {
-      toast.error((err as { response?: { data?: { detail?: string } } }).response?.data?.detail || 'Login failed');
+      toast.error(getApiErrorDetail(err, 'Login failed'));
     }
   }
 
@@ -42,7 +43,7 @@ export default function AuthModal() {
       reset();
       if (guest) await mergeCart(guest); else await fetchCart();
     } catch (err: unknown) {
-      toast.error((err as { response?: { data?: { detail?: string } } }).response?.data?.detail || 'Registration failed');
+      toast.error(getApiErrorDetail(err, 'Registration failed'));
     }
   }
 

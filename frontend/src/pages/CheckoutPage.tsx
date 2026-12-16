@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { BadgeCheck, BadgePercent, Banknote, ChevronDown, ChevronUp, CreditCard, LockKeyhole, PackageCheck, ShieldCheck } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
+import { getApiErrorDetail } from '@/lib/apiError';
 import { clearDirectCheckoutSession, readDirectCheckoutSession } from '@/lib/directCheckout';
 import type { CheckoutResponse } from '@/types';
 import { useCreateAddress } from '@/hooks/useAddresses';
@@ -451,7 +452,7 @@ export default function CheckoutPage() {
         else await openRazorpay(data);
       }
     } catch (err: unknown) {
-      toast.error((err as { response?: { data?: { detail?: string } }; message?: string })?.response?.data?.detail || (err as { message?: string })?.message || 'Checkout failed');
+      toast.error(getApiErrorDetail(err, 'Checkout failed'));
     } finally {
       setPaying(false);
     }

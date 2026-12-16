@@ -22,6 +22,16 @@ from app.db.models import (
 from app.schemas.order import DirectCheckoutItem
 from app.services import coupon_service, shipping_service
 from app.services.cart_service import options_key, resolve_variant_details
+from app.utils.redis import cache_delete, cache_delete_pattern
+
+
+async def invalidate_product_cache(db: AsyncSession, product_ids: set[int]) -> None:
+    if not product_ids:
+        return
+    slugs = (await db.execute(select(Product.slug).where(Product.id.in_(product_ids)))).scalars().all()
+    for slug in slugs:
+        await cache_delete(f"product:{slug}")
+    await cache_delete_pattern("products:*")
 
 
 async def _create_razorpay_order(
@@ -75,6 +85,8 @@ async def _reserve_product_for_order(
     details = resolve_variant_details(
         product, selected_options, quantity, validate_stock=True,
     )
+    if float(details.get("unit_price") or 0) <= 0:
+        raise ValueError(f"'{product.name}' has no price set and can't be ordered")
     combo_key = details.get("combo_key")
     variant_snapshot = details.get("variant_snapshot", [])
 
@@ -250,6 +262,7 @@ async def checkout(
     order.razorpay_order_id = razorpay_data.get("order_id") if razorpay_data else None
     await db.flush()
 
+    await invalidate_product_cache(db, {oi["product_id"] for oi in order_items_data})
     logger.info("Checkout complete: order_id={} amount={} payment_method={}", order.id, total_amount, payment_method)
     return order, razorpay_data
 
@@ -327,6 +340,7 @@ async def direct_checkout(
     order.razorpay_order_id = razorpay_data.get("order_id") if razorpay_data else None
     await db.flush()
 
+    await invalidate_product_cache(db, {oi["product_id"] for oi in order_items_data})
     logger.info("Direct checkout complete: order_id={} amount={} payment_method={}", order.id, order.total_amount, payment_method)
     return order, razorpay_data
 

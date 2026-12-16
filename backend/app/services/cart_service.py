@@ -360,6 +360,8 @@ async def add_item(
     details = resolve_variant_details(
         product, normalized_options, quantity, validate_stock=True,
     )
+    if float(details.get("unit_price") or 0) <= 0:
+        raise ValueError("This item has no price set, so it can't be added to the bag yet")
     
     # For comparison, use the normalized format
     desired_options_key = options_key(normalized_options)

@@ -10,7 +10,7 @@ import uuid
 from app.db.models import Order, OrderItem, OrderStatus, PaymentStatus
 from app.db.session import async_session_factory
 from app.services import reminder_service
-from app.services.order_service import restore_item_stock
+from app.services.order_service import invalidate_product_cache, restore_item_stock
 from app.utils.redis import redis_client
 
 
@@ -117,6 +117,9 @@ async def cleanup_abandoned_orders():
 
                                     restore_item_stock(product, item)
 
+                            await invalidate_product_cache(
+                                db, {item.product_id for order in abandoned_orders for item in order.items}
+                            )
                             logger.info(
                                 "Successfully cancelled {} abandoned orders.",
                                 len(abandoned_orders),

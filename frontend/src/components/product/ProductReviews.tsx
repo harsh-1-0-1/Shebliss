@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { useCreateReview, useMarkReviewHelpful, useProductReviews } from '@/hooks/useReviews';
 import { useAuthStore } from '@/store/authStore';
 import type { ReviewSummary } from '@/types';
+import { getApiErrorDetail } from '@/lib/apiError';
 
 const ratingRows = [5, 4, 3, 2, 1];
 
@@ -164,7 +165,7 @@ export default function ProductReviews({ productId }: { productId: number }) {
       setIsWriting(false);
       toast.success('Review submitted');
     } catch (err: unknown) {
-      toast.error((err as { response?: { data?: { detail?: string } } }).response?.data?.detail || 'Could not submit review');
+      toast.error(getApiErrorDetail(err, 'Could not submit review'));
     }
   }
 

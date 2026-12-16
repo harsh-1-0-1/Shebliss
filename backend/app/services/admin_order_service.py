@@ -10,7 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.db.models import Address, Order, OrderEvent, OrderItem, OrderStatus, PaymentStatus, User
-from app.services.order_service import record_refund, restore_item_stock
+from app.services.order_service import invalidate_product_cache, record_refund, restore_item_stock
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -182,6 +182,8 @@ async def update_status(db: AsyncSession, order_id: int, status: str, actor: str
         message += "; stock returned to inventory"
     add_event(db, order, "status", message, actor)
     await db.flush()
+    if new_status == OrderStatus.CANCELLED:
+        await invalidate_product_cache(db, {item.product_id for item in order.items})
     return await _reload(db, order)
 
 

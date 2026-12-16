@@ -9,6 +9,7 @@ import { getRecommendedProducts } from '@/lib/recommendations';
 import type { Product, CartItem } from '@/types';
 import OptimizedImage from '@/components/common/OptimizedImage';
 import { PLACEHOLDER_IMAGE } from '@/lib/branding';
+import { getApiErrorDetail } from '@/lib/apiError';
 
 interface RecommendationBarProps {
   lastAddedProduct: Product;
@@ -48,7 +49,7 @@ export default function RecommendationBar({ lastAddedProduct, cartItems }: Recom
       await addItem(product.id, 1, product);
       toast.success(`${product.name} added!`);
     } catch (err: unknown) {
-      toast.error((err as { response?: { data?: { detail?: string } } }).response?.data?.detail || 'Failed to add');
+      toast.error(getApiErrorDetail(err, 'Failed to add'));
     } finally {
       setAddingId(null);
     }
