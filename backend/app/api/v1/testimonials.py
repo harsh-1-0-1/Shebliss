@@ -5,7 +5,7 @@ from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import require_admin
+from app.core.security import require_staff_or_admin
 from app.db.models import Testimonial
 from app.db.session import get_db
 from app.schemas.testimonial import TestimonialOut
@@ -47,7 +47,7 @@ async def get_active_testimonials(
 @router.get("/admin", response_model=list[TestimonialOut])
 async def admin_list_testimonials(
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     stmt = select(Testimonial).order_by(Testimonial.sort_order.asc(), Testimonial.id.asc())
     result = await db.execute(stmt)
@@ -58,7 +58,7 @@ async def admin_list_testimonials(
 async def admin_get_testimonial(
     testimonial_id: int,
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     testimonial = await db.get(Testimonial, testimonial_id)
     if not testimonial:
@@ -79,7 +79,7 @@ async def create_testimonial(
     sort_order: int = Form(0),
     avatar: Optional[UploadFile] = File(None),
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     if not (1 <= rating <= 5):
         raise HTTPException(422, "Rating must be between 1 and 5")
@@ -122,7 +122,7 @@ async def update_testimonial(
     sort_order: Optional[int] = Form(None),
     avatar: Optional[UploadFile] = File(None),
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     testimonial = await db.get(Testimonial, testimonial_id)
     if not testimonial:
@@ -159,7 +159,7 @@ async def update_testimonial(
 async def delete_testimonial(
     testimonial_id: int,
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     testimonial = await db.get(Testimonial, testimonial_id)
     if not testimonial:
@@ -176,7 +176,7 @@ async def delete_testimonial(
 async def toggle_testimonial(
     testimonial_id: int,
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     testimonial = await db.get(Testimonial, testimonial_id)
     if not testimonial:

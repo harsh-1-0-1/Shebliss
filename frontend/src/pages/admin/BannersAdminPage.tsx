@@ -27,6 +27,7 @@ import api from '@/lib/api';
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
 import { useCategories } from '@/hooks/useCategories';
 import type { Banner, Category } from '@/types';
+import { getApiErrorDetail } from '@/lib/apiError';
 
 const PLACEMENTS = [
   {
@@ -510,7 +511,7 @@ function BannerDrawer({
       onClose();
     } catch (err: unknown) {
       toast.error(
-        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || 'Failed to save banner',
+        getApiErrorDetail(err, 'Failed to save banner'),
       );
     } finally {
       setSubmitting(false);

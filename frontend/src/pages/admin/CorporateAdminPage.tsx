@@ -3,6 +3,7 @@ import { Phone, Mail, Building, FileText, X, Info, User } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useCorporateInquiries, useUpdateInquiryStatus } from '@/hooks/useAdmin';
 import type { CorporateInquiry } from '@/hooks/useAdmin';
+import { getApiErrorDetail } from '@/lib/apiError';
 
 const STATUS_LABELS: Record<string, string> = {
   new: '📥 New Inquiry',
@@ -48,8 +49,7 @@ export default function CorporateAdminPage() {
         },
         onError: (err: unknown) => {
           toast.error(
-            (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-              'Failed to update inquiry status',
+            getApiErrorDetail(err, 'Failed to update inquiry status'),
           );
         },
       },

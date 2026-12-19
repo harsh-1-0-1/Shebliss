@@ -9,6 +9,7 @@ import { useQuickViewStore } from '@/store/useQuickViewStore';
 import { PLACEHOLDER_IMAGE } from '@/lib/branding';
 import OptimizedImage from '@/components/common/OptimizedImage';
 import type { Product } from '@/types';
+import { getApiErrorDetail } from '@/lib/apiError';
 
 // High-contrast named badges derived from product tags (overrides the muted
 // tag-badge palette on cards where Bling Bag-style urgency labels are wanted).
@@ -77,7 +78,7 @@ export default function ProductCard({ product }: { product: Product }) {
       await addItem(product.id, 1, product);
       toast.success(`${product.name} added to bag`);
     } catch (err: unknown) {
-      toast.error((err as { response?: { data?: { detail?: string } } }).response?.data?.detail || 'Failed to add');
+      toast.error(getApiErrorDetail(err, 'Failed to add'));
     }
   }
 

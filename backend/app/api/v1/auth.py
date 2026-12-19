@@ -83,7 +83,7 @@ async def logout(body: RefreshRequest):
 async def get_me(user: User = Depends(get_current_active_user)):
     return {
         "id": user.id, "email": user.email, "full_name": user.full_name,
-        "phone": user.phone, "is_active": user.is_active, "is_admin": user.is_admin,
+        "phone": user.phone, "is_active": user.is_active, "is_admin": user.is_admin, "is_staff": user.is_staff,
     }
 
 

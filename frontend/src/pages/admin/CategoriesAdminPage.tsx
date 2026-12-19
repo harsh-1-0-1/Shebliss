@@ -35,6 +35,7 @@ interface CategoryNodeProps {
 }
 
 function CategoryNode({ cat, onDelete, onRename, onToggleActive, onMove, onEditImage }: CategoryNodeProps) {
+  const qc = useQueryClient();
   const [expanded, setExpanded] = useState(true);
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(cat.name);
@@ -57,6 +58,31 @@ function CategoryNode({ cat, onDelete, onRename, onToggleActive, onMove, onEditI
       toast.error(getApiErrorDetail(err, 'Rename failed'));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function editTax() {
+    const hsn = prompt(`HSN code for "${cat.name}" (4–8 digits, leave empty to inherit):`, cat.hsn_code ?? '');
+    if (hsn === null) return;
+    const rate = prompt('GST rate % for this collection (leave empty to use the parent or store default):', cat.gst_rate != null ? String(cat.gst_rate) : '');
+    if (rate === null) return;
+    const cleanHsn = hsn.trim();
+    const cleanRate = rate.trim();
+    if (cleanHsn && !/^[0-9]{4,8}$/.test(cleanHsn)) {
+      toast.error('HSN code must be 4 to 8 digits');
+      return;
+    }
+    const rateValue = cleanRate === '' ? null : Number(cleanRate);
+    if (rateValue !== null && (!Number.isFinite(rateValue) || rateValue < 0 || rateValue > 28)) {
+      toast.error('GST rate must be between 0 and 28');
+      return;
+    }
+    try {
+      await api.put(`/categories/${cat.id}`, { hsn_code: cleanHsn || null, gst_rate: rateValue });
+      qc.invalidateQueries({ queryKey: ['categories-admin'] });
+      toast.success('Tax details saved');
+    } catch (err) {
+      toast.error(getApiErrorDetail(err, 'Could not save tax details'));
     }
   }
 
@@ -133,6 +159,13 @@ function CategoryNode({ cat, onDelete, onRename, onToggleActive, onMove, onEditI
             title={cat.image_url ? 'Change image' : 'Add image'}
           >
             <ImageIcon size={13} />
+          </button>
+          <button
+            onClick={editTax}
+            className={`px-1.5 py-1 text-[10px] font-bold transition ${cat.hsn_code || cat.gst_rate != null ? 'text-primary' : 'text-gray-400 hover:text-primary'}`}
+            title={cat.hsn_code || cat.gst_rate != null ? `HSN ${cat.hsn_code ?? '—'} · GST ${cat.gst_rate ?? 'default'}%` : 'Set HSN code and GST rate'}
+          >
+            GST
           </button>
           <button
             onClick={() => handleMove(-1)}

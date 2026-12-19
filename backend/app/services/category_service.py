@@ -81,6 +81,8 @@ async def create_category(
         slug=slug,
         parent_id=payload.parent_id,
         image_url=payload.image_url,
+        hsn_code=payload.hsn_code,
+        gst_rate=payload.gst_rate,
         is_active=payload.is_active,
         sort_order=payload.sort_order,
     )

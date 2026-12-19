@@ -117,7 +117,7 @@ async def test_checkout_clears_cart(client: AsyncClient):
 
     await client.post(
         "/api/v1/orders/checkout",
-        json={"address_id": address["id"], "cart_id": cart_id},
+        json={"address_id": address["id"], "cart_id": cart_id, "payment_method": "cod"},
         headers={"Authorization": f"Bearer {token}"},
     )
 

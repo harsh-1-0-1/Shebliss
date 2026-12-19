@@ -1,6 +1,5 @@
 from datetime import datetime
-from typing import Any
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, computed_field, field_serializer
 
@@ -15,7 +14,7 @@ class CheckoutRequest(BaseModel):
 class DirectCheckoutItem(BaseModel):
     product_id: int
     quantity: int
-    selected_options: dict[str, str] | None = None
+    selected_options: list[str] | dict[str, str] | None = None
 
 
 class DirectCheckoutRequest(BaseModel):
@@ -41,7 +40,7 @@ class OrderItemResponse(BaseModel):
     product_id: int
     quantity: int
     unit_price: float
-    selected_options: dict[str, str] | None = None
+    selected_options: dict[str, Any] | list[str] | None = None
     resolved_image_url: str | None = None
     product: Any = Field(default=None, exclude=True)
 
@@ -93,11 +92,63 @@ class OrderResponse(BaseModel):
     payment_status: str
     address_id: int
     created_at: datetime
+    partial_refund_amount: float = 0
+    courier: str | None = None
+    tracking_number: str | None = None
+    tracking_url: str | None = None
+    shipped_at: datetime | None = None
+    delivered_at: datetime | None = None
+    discount_lines: list[dict] | None = None
+    shipping_amount: float = 0
+    reminder_sent_at: datetime | None = None
     user: OrderUserResponse | None = None
     address: OrderAddressResponse | None = None
     items: list[OrderItemResponse] = []
 
     model_config = {"from_attributes": True}
+
+
+class OrderEventResponse(BaseModel):
+    id: int
+    kind: str
+    message: str
+    actor: str | None = None
+    created_at: datetime | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class RefundResponse(BaseModel):
+    id: int
+    razorpay_refund_id: str
+    amount: float
+    created_at: datetime | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class AdminOrderResponse(OrderResponse):
+    events: list[OrderEventResponse] = []
+    refunds: list[RefundResponse] = []
+
+
+class OrderStatusUpdate(BaseModel):
+    status: str = Field(min_length=1, max_length=30)
+
+
+class OrderFulfilRequest(BaseModel):
+    courier: str = Field(min_length=1, max_length=100)
+    tracking_number: str = Field(min_length=1, max_length=100)
+    tracking_url: str | None = Field(default=None, max_length=500)
+
+
+class OrderRefundRequest(BaseModel):
+    amount: float = Field(gt=0)
+    reason: str | None = Field(default=None, max_length=300)
+
+
+class OrderNoteRequest(BaseModel):
+    note: str = Field(min_length=1, max_length=2000)
 
 
 class CheckoutResponse(BaseModel):

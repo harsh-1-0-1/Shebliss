@@ -77,6 +77,7 @@ def process_image_upload(
     """
     try:
         img = Image.open(io.BytesIO(image_bytes))
+        img.load()
     except Exception as exc:
         logger.warning("Could not open image with Pillow, will store as-is: {}", exc)
         return None
@@ -110,3 +111,12 @@ def process_image_upload(
         base_width=base_img.width,
         variants=variants,
     )
+
+
+def is_readable_image(image_bytes: bytes) -> bool:
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as img:
+            img.load()
+    except Exception:
+        return False
+    return True

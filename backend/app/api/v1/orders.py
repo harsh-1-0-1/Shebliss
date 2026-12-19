@@ -8,12 +8,16 @@ from app.core.security import get_current_active_user
 from app.db.models import User
 from app.db.session import get_db
 from app.schemas.order import CheckoutRequest, CheckoutResponse, DirectCheckoutRequest, OrderListResponse, OrderResponse
-from app.services import email_service, order_service, whatsapp_service
+from app.services import admin_notification_service, email_service, order_service, whatsapp_service
 
 router = APIRouter(prefix="/orders", tags=["orders"])
 
 
 async def _send_cod_order_notifications(db: AsyncSession, order_id: int) -> None:
+    try:
+        await admin_notification_service.notify_new_order(db, order_id)
+    except Exception as exc:
+        logger.exception("Admin notification failed for order {}: {}", order_id, exc)
     try:
         await whatsapp_service.send_new_order_notification(db, order_id)
     except Exception as exc:
@@ -22,6 +26,10 @@ async def _send_cod_order_notifications(db: AsyncSession, order_id: int) -> None
         await email_service.send_order_emails(db, order_id)
     except Exception as exc:
         logger.exception("COD order email failed for order {}: {}", order_id, exc)
+    try:
+        await email_service.send_low_stock_alert(db, order_id)
+    except Exception as exc:
+        logger.exception("Low stock alert failed for order {}: {}", order_id, exc)
 
 
 @router.post("/checkout", response_model=CheckoutResponse, status_code=201)

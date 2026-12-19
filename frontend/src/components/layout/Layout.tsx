@@ -11,6 +11,7 @@ import FloatingWhatsAppButton from '@/components/corporate/FloatingWhatsAppButto
 import { useAuthStore } from '@/store/authStore';
 import MaintenancePage from '@/pages/MaintenancePage';
 import { APP_NAME } from '@/lib/branding';
+import SiteIntegrations from '@/components/common/SiteIntegrations';
 
 function useServerHeadHandoff(pathname: string) {
   const firstPath = useRef(pathname);
@@ -40,7 +41,7 @@ export default function Layout() {
   }
 
   if (isMaintenance) {
-    if (user?.is_admin) {
+    if (user?.is_admin || user?.is_staff) {
       if (!isAdminPath) {
         return <Navigate to="/admin" replace />;
       }
@@ -67,6 +68,7 @@ export default function Layout() {
       {!isAdminPath && <BottomNav />}
       {!isAdminPath && <CartDrawer />}
       {!isAdminPath && <FloatingWhatsAppButton />}
+      {!isAdminPath && <SiteIntegrations />}
       <QuickViewModal />
       <AuthModal />
     </div>

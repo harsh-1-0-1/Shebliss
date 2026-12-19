@@ -12,6 +12,7 @@ from app.db.models import (
     Cart,
     CartItem,
     Order,
+    OrderEvent,
     OrderItem,
     OrderStatus,
     PaymentStatus,
@@ -19,8 +20,18 @@ from app.db.models import (
     Refund,
 )
 from app.schemas.order import DirectCheckoutItem
+from app.services import coupon_service, shipping_service
 from app.services.cart_service import options_key, resolve_variant_details
-from app.services.coupon_service import apply_coupon
+from app.utils.redis import cache_delete, cache_delete_pattern
+
+
+async def invalidate_product_cache(db: AsyncSession, product_ids: set[int]) -> None:
+    if not product_ids:
+        return
+    slugs = (await db.execute(select(Product.slug).where(Product.id.in_(product_ids)))).scalars().all()
+    for slug in slugs:
+        await cache_delete(f"product:{slug}")
+    await cache_delete_pattern("products:*")
 
 
 async def _create_razorpay_order(
@@ -74,9 +85,11 @@ async def _reserve_product_for_order(
     details = resolve_variant_details(
         product, selected_options, quantity, validate_stock=True,
     )
+    if float(details.get("unit_price") or 0) <= 0:
+        raise ValueError(f"'{product.name}' has no price set and can't be ordered")
     combo_key = details.get("combo_key")
     variant_snapshot = details.get("variant_snapshot", [])
-    
+
     if combo_key:
         # Old format: Update stock in variants.stock map
         variants = product.variants or {}
@@ -89,13 +102,13 @@ async def _reserve_product_for_order(
         variants = product.variants or {}
         variant_groups = variants.get("variant_groups", [])
         selected_ids = details.get("selected_options", [])
-        
+
         for group in variant_groups:
             for option in group.get("options", []):
                 if option.get("id") in selected_ids:
                     current_stock = int(option.get("stock", 0))
                     option["stock"] = max(0, current_stock - quantity)
-        
+
         product.variants = variants
         flag_modified(product, "variants")
         # Recalculate stock_qty as: min over groups of (sum of option stocks in that group).
@@ -200,11 +213,16 @@ async def checkout(
     total_amount = round(total_amount, 2)
     subtotal = total_amount
 
-    discount_amount = 0.0
-    used_coupon_code: str | None = None
-    if coupon_code:
-        used_coupon_code, discount_amount = await apply_coupon(db, coupon_code, subtotal)
-        total_amount = round(max(subtotal - discount_amount, 0.0), 2)
+    outcome = await coupon_service.evaluate(
+        db,
+        await coupon_service.lines_from_order_items(db, order_items_data),
+        coupon_code=coupon_code,
+        user_id=user_id,
+    )
+    discount_amount = outcome.discount_total
+    discounted = round(max(subtotal - discount_amount, 0.0), 2)
+    shipping_amount, _ = await shipping_service.shipping_for(db, discounted, outcome.free_shipping)
+    total_amount = round(discounted + shipping_amount, 2)
 
     order = Order(
         user_id=user_id,
@@ -212,7 +230,9 @@ async def checkout(
         total_amount=total_amount,
         subtotal=subtotal,
         discount_amount=discount_amount,
-        coupon_code=used_coupon_code,
+        coupon_code=outcome.label,
+        discount_lines=coupon_service.outcome_lines(outcome) or None,
+        shipping_amount=shipping_amount,
         payment_method=payment_method,
         payment_status=PaymentStatus.PENDING,
         address_id=address_id,
@@ -223,6 +243,7 @@ async def checkout(
     for oi_data in order_items_data:
         db.add(OrderItem(order_id=order.id, **oi_data))
     await db.flush()
+    await coupon_service.redeem(db, outcome, user_id, order.id)
 
     if payment_method == "cod":
         for ci in list(cart.items):
@@ -241,6 +262,7 @@ async def checkout(
     order.razorpay_order_id = razorpay_data.get("order_id") if razorpay_data else None
     await db.flush()
 
+    await invalidate_product_cache(db, {oi["product_id"] for oi in order_items_data})
     logger.info("Checkout complete: order_id={} amount={} payment_method={}", order.id, total_amount, payment_method)
     return order, razorpay_data
 
@@ -274,11 +296,16 @@ async def direct_checkout(
     subtotal = round(total_amount, 2)
     total_amount = subtotal
 
-    discount_amount = 0.0
-    used_coupon_code: str | None = None
-    if coupon_code:
-        used_coupon_code, discount_amount = await apply_coupon(db, coupon_code, subtotal)
-        total_amount = round(max(subtotal - discount_amount, 0.0), 2)
+    outcome = await coupon_service.evaluate(
+        db,
+        await coupon_service.lines_from_order_items(db, order_items_data),
+        coupon_code=coupon_code,
+        user_id=user_id,
+    )
+    discount_amount = outcome.discount_total
+    discounted = round(max(subtotal - discount_amount, 0.0), 2)
+    shipping_amount, _ = await shipping_service.shipping_for(db, discounted, outcome.free_shipping)
+    total_amount = round(discounted + shipping_amount, 2)
 
     order = Order(
         user_id=user_id,
@@ -286,7 +313,9 @@ async def direct_checkout(
         total_amount=total_amount,
         subtotal=subtotal,
         discount_amount=discount_amount,
-        coupon_code=used_coupon_code,
+        coupon_code=outcome.label,
+        discount_lines=coupon_service.outcome_lines(outcome) or None,
+        shipping_amount=shipping_amount,
         payment_method=payment_method,
         payment_status=PaymentStatus.PENDING,
         address_id=address_id,
@@ -297,6 +326,7 @@ async def direct_checkout(
     for oi_data in order_items_data:
         db.add(OrderItem(order_id=order.id, **oi_data))
     await db.flush()
+    await coupon_service.redeem(db, outcome, user_id, order.id)
 
     razorpay_data = None
     if payment_method == "razorpay":
@@ -310,6 +340,7 @@ async def direct_checkout(
     order.razorpay_order_id = razorpay_data.get("order_id") if razorpay_data else None
     await db.flush()
 
+    await invalidate_product_cache(db, {oi["product_id"] for oi in order_items_data})
     logger.info("Direct checkout complete: order_id={} amount={} payment_method={}", order.id, order.total_amount, payment_method)
     return order, razorpay_data
 
@@ -422,6 +453,7 @@ async def record_refund(
     order_id: int,
     refund_id: str,
     refund_amount_paise: int,
+    log_event: bool = True,
 ) -> Order | None:
     """
     Record a (potentially partial) refund for an order.
@@ -479,5 +511,75 @@ async def record_refund(
             order_id, order.partial_refund_amount, order.total_amount
         )
 
+    if log_event:
+        db.add(OrderEvent(
+            order_id=order_id,
+            kind="refund",
+            message=f"Refund of Rs. {actual_refund_amount:.2f} recorded from Razorpay ({refund_id})",
+        ))
     await db.flush()
     return order
+
+
+def restore_item_stock(product: Product, item: OrderItem) -> None:
+    """Restore stock for a single order item based on how it was stored at checkout.
+
+    Three formats are handled:
+      1. None / empty  — simple product, increment stock_qty directly.
+      2. {"option_ids": [...], "snapshot": [...]}  — new variant_groups format.
+      3. {"size": ..., "color": ..., "pot": ...}   — legacy old format.
+    """
+    opts = item.selected_options
+
+    if not opts:
+        # ── Simple product ─────────────────────────────────────────────────
+        product.stock_qty += item.quantity
+
+    elif isinstance(opts, dict) and "option_ids" in opts:
+        # ── New variant_groups format ──────────────────────────────────────
+        # selected_options = {"option_ids": ["opt_1", "opt_3"], "snapshot": [...]}
+        option_ids: list = opts.get("option_ids") or []
+        variants = product.variants or {}
+        variant_groups = variants.get("variant_groups", [])
+
+        if variant_groups:
+            # Restore per-option stock for each selected option ID
+            for group in variant_groups:
+                for option in group.get("options", []):
+                    if option.get("id") in option_ids:
+                        option["stock"] = int(option.get("stock", 0)) + item.quantity
+
+            product.variants = variants
+            flag_modified(product, "variants")
+
+            # Recalculate stock_qty as min of per-group totals (mirrors checkout logic)
+            group_totals = [
+                sum(int(opt.get("stock", 0)) for opt in grp.get("options", []))
+                for grp in variant_groups
+            ]
+            product.stock_qty = min(group_totals) if group_totals else 0
+
+        elif isinstance(variants.get("stock_map"), dict):
+            # Variant product that uses a flat stock_map (combo key format)
+            from app.utils.variant_pricing import build_combo_key
+            combo_key = build_combo_key(variant_groups, option_ids)
+            if combo_key:
+                variants["stock_map"][combo_key] = (
+                    int(variants["stock_map"].get(combo_key, 0)) + item.quantity
+                )
+                product.variants = variants
+                flag_modified(product, "variants")
+                product.stock_qty = sum(int(v or 0) for v in variants["stock_map"].values())
+
+    elif isinstance(opts, dict):
+        # ── Legacy old format (size | color | pot keys) ────────────────────
+        combo_key = None
+        if "size" in opts and "color" in opts and "pot" in opts:
+            combo_key = f"{opts['size']}|{opts['color']}|{opts['pot']}"
+
+        variants = product.variants or {}
+        if combo_key and isinstance(variants.get("stock"), dict):
+            variants["stock"][combo_key] = int(variants["stock"].get(combo_key, 0)) + item.quantity
+            product.variants = variants
+            product.stock_qty = sum(int(v or 0) for v in variants["stock"].values())
+            flag_modified(product, "variants")

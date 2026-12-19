@@ -353,7 +353,7 @@ def _pick_image(index: int) -> str:
     return _PRODUCT_IMAGES[index % len(_PRODUCT_IMAGES)]
 
 
-def _build_variants(color_hex: str | None) -> dict | None:
+def _build_variants(color_hex: str | None, price: float) -> dict | None:
     """Build a simple colour variant group when a hex is provided."""
     if not color_hex:
         return None
@@ -367,7 +367,7 @@ def _build_variants(color_hex: str | None) -> dict | None:
                     {
                         "id": "colour-1",
                         "name": "Default",
-                        "price": 0,
+                        "price": price,
                         "color_hex": color_hex,
                         "color_family": None,  # admin fills this in after seeding
                     }
@@ -518,7 +518,7 @@ async def seed(reset: bool = False, download: bool = True) -> None:
                     images=[],
                     tags=p["tags"],
                     is_active=True,
-                    variants=_build_variants(p.get("color_hex")),
+                    variants=_build_variants(p.get("color_hex"), float(p["price"])),
                 )
                 db.add(product)
                 await db.flush()

@@ -164,10 +164,21 @@ async def list_products(
     colors: str | None = None,
     page: int = 1,
     limit: int = 20,
+    status: str = "active",
+    max_stock: int | None = None,
 ) -> tuple[list[Product], int, int]:
     """Return (items, total, pages)."""
-    query: Select = select(Product).where(Product.is_active == True)  # noqa: E712
-    count_q = select(func.count()).select_from(Product).where(Product.is_active == True)  # noqa: E712
+    query: Select = select(Product)
+    count_q = select(func.count()).select_from(Product)
+
+    if status in ("active", "inactive"):
+        active_filter = Product.is_active == (status == "active")
+        query = query.where(active_filter)
+        count_q = count_q.where(active_filter)
+
+    if max_stock is not None:
+        query = query.where(Product.stock_qty <= max_stock)
+        count_q = count_q.where(Product.stock_qty <= max_stock)
 
     if category_slug:
         cat_ids = select(Category.id).where(
@@ -382,7 +393,11 @@ async def update_product(
 
 
 async def soft_delete_product(db: AsyncSession, product: Product) -> Product:
-    product.is_active = False
+    return await set_product_active(db, product, False)
+
+
+async def set_product_active(db: AsyncSession, product: Product, is_active: bool) -> Product:
+    product.is_active = is_active
     await db.flush()
     await db.refresh(product)
     await _invalidate_product_cache(product.slug)

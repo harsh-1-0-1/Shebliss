@@ -12,7 +12,7 @@ from app.schemas.corporate_inquiry import (
     CorporateInquiryOut,
     CorporateInquiryStatusUpdate,
 )
-from app.services import corporate_inquiry_service
+from app.services import admin_notification_service, corporate_inquiry_service
 
 router = APIRouter(prefix="/corporate-inquiries", tags=["corporate-inquiries"])
 
@@ -25,6 +25,13 @@ async def submit_inquiry(
     """Public endpoint: customers submitting the corporate gifting form."""
     inquiry = await corporate_inquiry_service.create_inquiry(
         db, **body.model_dump()
+    )
+    await admin_notification_service.create(
+        db,
+        "inquiry",
+        f"New corporate inquiry from {inquiry.company_name}",
+        f"{inquiry.full_name} · {inquiry.phone}",
+        "/admin/corporate",
     )
     return inquiry
 

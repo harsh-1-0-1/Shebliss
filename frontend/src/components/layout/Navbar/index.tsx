@@ -247,7 +247,7 @@ export default function Navbar() {
                       <p className="text-sm font-semibold text-[#1A1A1A] truncate">{user.full_name || 'Account'}</p>
                       <p className="text-xs text-[#767676] truncate mt-0.5">{user.email}</p>
                     </div>
-                    {user.is_admin && (
+                    {(user.is_admin || user.is_staff) && (
                       <Link to="/admin" onClick={() => setUserMenuOpen(false)} className="flex items-center gap-2 px-4 py-2.5 text-xs font-medium text-[#C6A15E] hover:bg-[#EFECE6] transition-colors">
                         <Settings size={13} /> Admin Panel
                       </Link>
@@ -522,7 +522,7 @@ export default function Navbar() {
                       </Link>
                     );
                   })}
-                  {user?.is_admin && (
+                  {(user?.is_admin || user?.is_staff) && (
                     <Link to="/admin" onClick={closeDrawer} className="flex items-center gap-2 text-[13px] font-semibold text-[#C6A15E] py-1.5">
                       <Settings size={13} /> Admin Panel
                     </Link>

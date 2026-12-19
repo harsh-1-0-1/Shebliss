@@ -1,18 +1,20 @@
 import { useState } from 'react';
-import { Settings, CreditCard, Truck, Mail, Globe, Palette } from 'lucide-react';
+import { Settings, CreditCard, Truck, Mail, Globe, Palette, Receipt, Plug } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useSettings, useUpdateSettings } from '@/hooks/useSettings';
 import type { StoreSettings } from '@/hooks/useSettings';
 
-type Tab = 'store' | 'payments' | 'shipping' | 'emails' | 'seo' | 'branding';
+type Tab = 'store' | 'payments' | 'shipping' | 'taxes' | 'emails' | 'seo' | 'integrations' | 'branding';
 type FormValues = Omit<StoreSettings, 'id' | 'updated_at'>;
 
 const MENU_ITEMS: { id: Tab; label: string; icon: React.ElementType }[] = [
   { id: 'store',    label: '🏬 Store Info',          icon: Settings   },
   { id: 'payments', label: '💳 Payments',             icon: CreditCard },
   { id: 'shipping', label: '🚚 Shipping & Delivery',  icon: Truck      },
+  { id: 'taxes',    label: '🧾 Taxes (GST)',          icon: Receipt    },
   { id: 'emails',   label: '📧 Email Alerts',         icon: Mail       },
   { id: 'seo',      label: '🌐 Search Engine (SEO)',  icon: Globe      },
+  { id: 'integrations', label: '🔌 Integrations',     icon: Plug       },
   { id: 'branding', label: '🎨 Branding & Colors',    icon: Palette    },
 ];
 
@@ -68,8 +70,10 @@ function SettingsForm({
     try {
       await updateSettings.mutateAsync(form);
       toast.success('Settings saved successfully.');
-    } catch {
-      toast.error('Failed to save settings. Please try again.');
+    } catch (err) {
+      const detail = (err as { response?: { status?: number; data?: { detail?: { loc?: string[] }[] } } })?.response;
+      const field = detail?.status === 422 && Array.isArray(detail.data?.detail) ? detail.data?.detail[0]?.loc?.at(-1) : null;
+      toast.error(field ? `Please check the "${field.replace(/_/g, ' ')}" field.` : 'Failed to save settings. Please try again.');
     }
   }
 
@@ -228,6 +232,32 @@ function SettingsForm({
                   </div>
                   <Toggle value={form.notify_low_stock} onChange={(v) => set('notify_low_stock', v)} />
                 </div>
+                <div className="flex items-center justify-between py-1.5 border-t">
+                  <div>
+                    <p className="text-xs font-semibold text-gray-800">Abandoned Cart Reminders</p>
+                    <p className="text-[10px] text-gray-400">Email signed-in customers once when they leave items in their cart or don't finish paying.</p>
+                  </div>
+                  <Toggle
+                    value={form.abandoned_cart_reminders_enabled}
+                    onChange={(v) => set('abandoned_cart_reminders_enabled', v)}
+                  />
+                </div>
+                {form.abandoned_cart_reminders_enabled && (
+                  <div className="flex items-center justify-between py-1.5 pl-3 border-l-2 border-primary/20">
+                    <div>
+                      <p className="text-xs font-semibold text-gray-800">Send after (hours)</p>
+                      <p className="text-[10px] text-gray-400">How long a cart or unpaid order sits before the reminder goes out (1–168).</p>
+                    </div>
+                    <input
+                      type="number"
+                      min={1}
+                      max={168}
+                      value={form.abandoned_cart_delay_hours}
+                      onChange={(e) => set('abandoned_cart_delay_hours', Math.min(168, Math.max(1, Number(e.target.value) || 1)))}
+                      className="w-20 border rounded-lg px-2 py-1 text-xs text-right"
+                    />
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -258,6 +288,86 @@ function SettingsForm({
                 />
                 <p className="text-[10px] text-gray-400 mt-1">Recommended: 120–160 characters.</p>
               </div>
+            </div>
+          )}
+
+          {activeTab === 'taxes' && (
+            <div className="space-y-4">
+              <SectionHeader
+                title="🧾 Taxes (GST)"
+                desc="Shown on invoices with an HSN-wise tax breakup. This does not change what customers pay."
+              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-xs font-semibold text-gray-700">GSTIN</label>
+                  <input
+                    value={form.gstin}
+                    onChange={(e) => set('gstin', e.target.value.toUpperCase().trim())}
+                    maxLength={15}
+                    placeholder="23ABCDE1234F1Z5"
+                    className={INPUT}
+                  />
+                  <p className="text-[10px] text-gray-400 mt-1">The tax breakup appears on invoices once this is filled in.</p>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-gray-700">Legal business name</label>
+                  <input value={form.business_legal_name} onChange={(e) => set('business_legal_name', e.target.value)} className={INPUT} />
+                </div>
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-gray-700">Registered business address</label>
+                <textarea rows={3} value={form.business_address} onChange={(e) => set('business_address', e.target.value)} className={INPUT} />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-xs font-semibold text-gray-700">State of registration</label>
+                  <input value={form.business_state} onChange={(e) => set('business_state', e.target.value)} placeholder="Madhya Pradesh" className={INPUT} />
+                  <p className="text-[10px] text-gray-400 mt-1">Orders to this state get CGST + SGST; other states get IGST.</p>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-gray-700">Default GST rate (%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={28}
+                    step="0.01"
+                    value={form.default_gst_rate}
+                    onChange={(e) => set('default_gst_rate', Math.min(28, Math.max(0, Number(e.target.value) || 0)))}
+                    className={INPUT}
+                  />
+                  <p className="text-[10px] text-gray-400 mt-1">Collections can override this with their own HSN code and rate.</p>
+                </div>
+              </div>
+              <div className="flex items-center justify-between py-1.5 border-t">
+                <div>
+                  <p className="text-xs font-semibold text-gray-800">Product prices include GST</p>
+                  <p className="text-[10px] text-gray-400">On: tax is worked out from inside the price. Off: invoices show GST as an extra amount payable.</p>
+                </div>
+                <Toggle value={form.prices_include_gst} onChange={(v) => set('prices_include_gst', v)} />
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'integrations' && (
+            <div className="space-y-4">
+              <SectionHeader
+                title="🔌 Integrations"
+                desc="Tracking scripts are added to the storefront only when an ID is filled in. Leave a field empty to turn it off."
+              />
+              {([
+                ['ga4_measurement_id', 'Google Analytics 4 measurement ID', 'G-XXXXXXXXXX'],
+                ['gtm_container_id', 'Google Tag Manager container ID', 'GTM-XXXXXXX'],
+                ['meta_pixel_id', 'Meta (Facebook) Pixel ID', '123456789012345'],
+                ['search_console_verification', 'Google Search Console verification code', 'The content="…" value from the HTML tag method'],
+              ] as const).map(([key, label, placeholder]) => (
+                <div key={key}>
+                  <label className="text-xs font-semibold text-gray-700">{label}</label>
+                  <input value={form[key]} onChange={(e) => set(key, e.target.value.trim())} placeholder={placeholder} className={INPUT} />
+                </div>
+              ))}
+              <p className="text-[11px] text-gray-500 bg-amber-50 border border-amber-100 rounded-lg p-3">
+                If you use Google Tag Manager to load Google Analytics or the Meta Pixel, fill in only the GTM ID so events aren't counted twice.
+              </p>
             </div>
           )}
 
@@ -374,6 +484,18 @@ export default function SettingsAdminPage() {
           flat_shipping_rate:      saved.flat_shipping_rate,
           notify_new_order:        saved.notify_new_order,
           notify_low_stock:        saved.notify_low_stock,
+          abandoned_cart_reminders_enabled: saved.abandoned_cart_reminders_enabled,
+          abandoned_cart_delay_hours: saved.abandoned_cart_delay_hours,
+          gstin: saved.gstin,
+          business_legal_name: saved.business_legal_name,
+          business_address: saved.business_address,
+          business_state: saved.business_state,
+          prices_include_gst: saved.prices_include_gst,
+          default_gst_rate: saved.default_gst_rate,
+          ga4_measurement_id: saved.ga4_measurement_id,
+          gtm_container_id: saved.gtm_container_id,
+          meta_pixel_id: saved.meta_pixel_id,
+          search_console_verification: saved.search_console_verification,
           meta_title:              saved.meta_title,
           meta_description:        saved.meta_description,
           primary_color:           saved.primary_color,

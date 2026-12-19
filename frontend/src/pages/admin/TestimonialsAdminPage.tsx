@@ -6,6 +6,7 @@ import api from '@/lib/api';
 import type { Testimonial } from '@/types';
 import Spinner from '@/components/ui/Spinner';
 import ErrorBoundary from '@/components/ui/ErrorBoundary';
+import { getApiErrorDetail } from '@/lib/apiError';
 
 function TestimonialForm({
   testimonialId,
@@ -67,8 +68,7 @@ function TestimonialForm({
       onSuccess();
     } catch (err: unknown) {
       toast.error(
-        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-          'Failed to save testimonial',
+        getApiErrorDetail(err, 'Failed to save testimonial'),
       );
     } finally {
       setIsLoading(false);
@@ -251,8 +251,7 @@ export default function TestimonialsAdminPage() {
     },
     onError: (err: unknown) => {
       toast.error(
-        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-          'Failed to delete testimonial',
+        getApiErrorDetail(err, 'Failed to delete testimonial'),
       );
     },
   });
@@ -267,8 +266,7 @@ export default function TestimonialsAdminPage() {
     },
     onError: (err: unknown) => {
       toast.error(
-        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-          'Failed to update testimonial',
+        getApiErrorDetail(err, 'Failed to update testimonial'),
       );
     },
   });

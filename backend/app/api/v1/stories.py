@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import require_admin
+from app.core.security import require_staff_or_admin
 from app.db.models import Product, Story
 from app.db.session import get_db
 from app.schemas.story import StoryResponse
@@ -54,7 +54,7 @@ async def get_active_stories(db: AsyncSession = Depends(get_db)):
 @router.get("/admin", response_model=list[StoryResponse])
 async def admin_list_stories(
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     stmt = select(Story).options(selectinload(Story.linked_product)).order_by(Story.display_order.asc())
     result = await db.execute(stmt)
@@ -65,7 +65,7 @@ async def admin_list_stories(
 async def admin_get_story(
     story_id: int,
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     story = await db.get(Story, story_id, options=[selectinload(Story.linked_product)])
     if not story:
@@ -83,7 +83,7 @@ async def create_story(
     is_active: bool = Form(True),
     is_placeholder: Optional[bool] = Form(None),
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     await _validate_video(video)
 
@@ -132,7 +132,7 @@ async def update_story(
     is_active: Optional[bool] = Form(None),
     is_placeholder: Optional[bool] = Form(None),
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     story = await db.get(Story, story_id, options=[selectinload(Story.linked_product)])
     if not story:
@@ -181,7 +181,7 @@ async def update_story(
 async def delete_story(
     story_id: int,
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     story = await db.get(Story, story_id)
     if not story:

@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { useBlogPosts } from '@/hooks/useBlog';
 import { useCreateBlogPost, useUpdateBlogPost, useDeleteBlogPost } from '@/hooks/useAdmin';
 import type { BlogPost } from '@/types';
+import { getApiErrorDetail } from '@/lib/apiError';
 
 const CATEGORIES = [
   { value: 'NEWS', label: '📰 News & Announcements' },
@@ -130,7 +131,7 @@ export default function BlogAdminPage() {
       }
       closeModal();
     } catch (err: unknown) {
-      toast.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || 'Something went wrong. Verify inputs.');
+      toast.error(getApiErrorDetail(err, 'Something went wrong. Verify inputs.'));
     }
   };
 
@@ -140,7 +141,7 @@ export default function BlogAdminPage() {
         await deleteMutation.mutateAsync(slug);
         toast.success('Article deleted successfully!');
       } catch (err: unknown) {
-        toast.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || 'Failed to delete');
+        toast.error(getApiErrorDetail(err, 'Failed to delete'));
       }
     }
   };

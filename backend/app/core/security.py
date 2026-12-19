@@ -119,3 +119,9 @@ async def require_admin(user=Depends(get_current_active_user)):
     if not user.is_admin:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin privileges required")
     return user
+
+
+async def require_staff_or_admin(user=Depends(get_current_active_user)):
+    if not (user.is_admin or user.is_staff):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Staff privileges required")
+    return user

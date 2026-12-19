@@ -6,6 +6,7 @@ import api from '@/lib/api';
 import type { Story, ProductListResponse } from '@/types';
 import Spinner from '@/components/ui/Spinner';
 import ErrorBoundary from '@/components/ui/ErrorBoundary';
+import { getApiErrorDetail } from '@/lib/apiError';
 
 // ── StoryForm defined first to avoid no-use-before-define ─────────────────
 
@@ -84,8 +85,7 @@ function StoryForm({
       onSuccess();
     } catch (err: unknown) {
       toast.error(
-        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-          'Failed to save story',
+        getApiErrorDetail(err, 'Failed to save story'),
       );
     } finally {
       setIsLoading(false);
@@ -235,8 +235,7 @@ export default function StoriesAdminPage() {
     },
     onError: (err: unknown) => {
       toast.error(
-        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-          'Failed to delete story',
+        getApiErrorDetail(err, 'Failed to delete story'),
       );
     },
   });

@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.db.models import WebhookEvent
 from app.db.session import get_db
-from app.services import email_service, order_service, whatsapp_service
+from app.services import admin_notification_service, email_service, order_service, whatsapp_service
 
 router = APIRouter(prefix="/payments", tags=["payments"])
 
@@ -133,6 +133,12 @@ async def razorpay_webhook(
             return {"status": "ok", "event": event, "order_id": order_id, "refund_id": refund_id}
         if order and event == "payment.captured":
             try:
+                await admin_notification_service.notify_new_order(db, order_id)
+                await db.commit()
+            except Exception as exc:
+                await db.rollback()
+                logger.exception("Admin notification failed for order {}: {}", order_id, exc)
+            try:
                 await whatsapp_service.send_new_order_notification(db, order_id)
             except Exception as exc:
                 logger.exception("New order WhatsApp notification failed for order {}: {}", order_id, exc)
@@ -140,6 +146,10 @@ async def razorpay_webhook(
                 await email_service.send_order_emails(db, order_id)
             except Exception as exc:
                 logger.exception("New order email notification failed for order {}: {}", order_id, exc)
+            try:
+                await email_service.send_low_stock_alert(db, order_id)
+            except Exception as exc:
+                logger.exception("Low stock alert failed for order {}: {}", order_id, exc)
 
         if order:
             return {"status": "ok", "event": event, "order_id": order_id,

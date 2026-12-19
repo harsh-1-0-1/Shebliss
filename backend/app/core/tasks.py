@@ -4,12 +4,13 @@ from datetime import datetime, timedelta, timezone
 from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
-from sqlalchemy.orm.attributes import flag_modified
 
 import uuid
 
 from app.db.models import Order, OrderItem, OrderStatus, PaymentStatus
 from app.db.session import async_session_factory
+from app.services import reminder_service
+from app.services.order_service import invalidate_product_cache, restore_item_stock
 from app.utils.redis import redis_client
 
 
@@ -114,8 +115,11 @@ async def cleanup_abandoned_orders():
                                     if not product:
                                         continue
 
-                                    _restore_stock(product, item)
+                                    restore_item_stock(product, item)
 
+                            await invalidate_product_cache(
+                                db, {item.product_id for order in abandoned_orders for item in order.items}
+                            )
                             logger.info(
                                 "Successfully cancelled {} abandoned orders.",
                                 len(abandoned_orders),
@@ -150,65 +154,60 @@ async def cleanup_abandoned_orders():
             await asyncio.sleep(10)  # Backoff on error
 
 
-def _restore_stock(product, item: "OrderItem") -> None:
-    """Restore stock for a single order item based on how it was stored at checkout.
+async def send_abandoned_cart_reminders():
+    while True:
+        try:
+            await asyncio.sleep(900)
 
-    Three formats are handled:
-      1. None / empty  — simple product, increment stock_qty directly.
-      2. {"option_ids": [...], "snapshot": [...]}  — new variant_groups format.
-      3. {"size": ..., "color": ..., "pot": ...}   — legacy old format.
-    """
-    opts = item.selected_options
+            lock_acquired = False
+            lock_token = str(uuid.uuid4())
+            lock_key = "lock:abandoned_cart_reminders"
+            lock_expiry = 120
 
-    if not opts:
-        # ── Simple product ─────────────────────────────────────────────────
-        product.stock_qty += item.quantity
+            if redis_client:
+                try:
+                    lock_acquired = await redis_client.set(lock_key, lock_token, ex=lock_expiry, nx=True)
+                    if not lock_acquired:
+                        continue
+                except Exception as e:
+                    logger.warning("Redis lock acquisition failed: {}", e)
 
-    elif isinstance(opts, dict) and "option_ids" in opts:
-        # ── New variant_groups format ──────────────────────────────────────
-        # selected_options = {"option_ids": ["opt_1", "opt_3"], "snapshot": [...]}
-        option_ids: list = opts.get("option_ids") or []
-        variants = product.variants or {}
-        variant_groups = variants.get("variant_groups", [])
+            extend_task = None
+            stop_extend = asyncio.Event()
+            if lock_acquired and redis_client:
+                extend_task = asyncio.create_task(_extend_lock(lock_key, lock_token, lock_expiry, stop_extend))
 
-        if variant_groups:
-            # Restore per-option stock for each selected option ID
-            for group in variant_groups:
-                for option in group.get("options", []):
-                    if option.get("id") in option_ids:
-                        option["stock"] = int(option.get("stock", 0)) + item.quantity
+            try:
+                async with async_session_factory() as db:
+                    async with db.begin():
+                        sent = await reminder_service.run_reminders(db)
+                if sent["carts"] or sent["orders"]:
+                    logger.info("Abandoned cart reminders sent: {} carts, {} orders", sent["carts"], sent["orders"])
+            finally:
+                if extend_task:
+                    stop_extend.set()
+                    extend_task.cancel()
+                    try:
+                        await extend_task
+                    except asyncio.CancelledError:
+                        pass
 
-            product.variants = variants
-            flag_modified(product, "variants")
+                if lock_acquired and redis_client:
+                    try:
+                        lua_release = """
+                        if redis.call('get', KEYS[1]) == ARGV[1] then
+                            return redis.call('del', KEYS[1])
+                        else
+                            return 0
+                        end
+                        """
+                        await redis_client.eval(lua_release, 1, lock_key, lock_token)
+                    except Exception as e:
+                        logger.warning("Failed to release Redis lock: {}", e)
 
-            # Recalculate stock_qty as min of per-group totals (mirrors checkout logic)
-            group_totals = [
-                sum(int(opt.get("stock", 0)) for opt in grp.get("options", []))
-                for grp in variant_groups
-            ]
-            product.stock_qty = min(group_totals) if group_totals else 0
-
-        elif isinstance(variants.get("stock_map"), dict):
-            # Variant product that uses a flat stock_map (combo key format)
-            from app.utils.variant_pricing import build_combo_key
-            combo_key = build_combo_key(variant_groups, option_ids)
-            if combo_key:
-                variants["stock_map"][combo_key] = (
-                    int(variants["stock_map"].get(combo_key, 0)) + item.quantity
-                )
-                product.variants = variants
-                flag_modified(product, "variants")
-                product.stock_qty = sum(int(v or 0) for v in variants["stock_map"].values())
-
-    elif isinstance(opts, dict):
-        # ── Legacy old format (size | color | pot keys) ────────────────────
-        combo_key = None
-        if "size" in opts and "color" in opts and "pot" in opts:
-            combo_key = f"{opts['size']}|{opts['color']}|{opts['pot']}"
-
-        variants = product.variants or {}
-        if combo_key and isinstance(variants.get("stock"), dict):
-            variants["stock"][combo_key] = int(variants["stock"].get(combo_key, 0)) + item.quantity
-            product.variants = variants
-            product.stock_qty = sum(int(v or 0) for v in variants["stock"].values())
-            flag_modified(product, "variants")
+        except asyncio.CancelledError:
+            logger.info("Abandoned cart reminder task cancelled.")
+            break
+        except Exception as e:
+            logger.error("Error in abandoned cart reminder task: {}", e)
+            await asyncio.sleep(10)

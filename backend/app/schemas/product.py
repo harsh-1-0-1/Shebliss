@@ -1,6 +1,6 @@
-from datetime import datetime
-from typing import Optional, List
 import uuid
+from datetime import datetime
+from typing import List, Optional
 
 from pydantic import BaseModel, Field, field_serializer, field_validator
 
@@ -118,6 +118,10 @@ class ProductUpdate(BaseModel):
     @classmethod
     def validate_variants_structure(cls, v: dict | None) -> dict | None:
         return validate_variant_structure(v)
+
+
+class ProductActiveUpdate(BaseModel):
+    is_active: bool
 
 
 class ProductResponse(BaseModel):

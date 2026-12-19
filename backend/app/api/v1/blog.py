@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import require_admin
+from app.core.security import require_staff_or_admin
 from app.db.session import get_db
 from app.schemas.blog import (
     BlogListResponse,
@@ -74,7 +74,7 @@ async def create_post(
     is_published: Annotated[bool, Form()] = False,
     cover_image: UploadFile | None = File(default=None),
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     payload = BlogPostCreate(
         title=title,
@@ -105,7 +105,7 @@ async def update_post(
     is_published: Annotated[bool | None, Form()] = None,
     cover_image: UploadFile | None = File(default=None),
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     post = await blog_service.get_post_by_slug(db, slug)
     if not post:
@@ -135,7 +135,7 @@ async def update_post(
 async def delete_post(
     slug: str,
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(require_admin),
+    _admin=Depends(require_staff_or_admin),
 ):
     post = await blog_service.get_post_by_slug(db, slug)
     if not post:

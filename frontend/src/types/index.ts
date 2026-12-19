@@ -5,6 +5,7 @@ export interface User {
   phone: string | null;
   is_active: boolean;
   is_admin: boolean;
+  is_staff?: boolean;
 }
 
 export interface Category {
@@ -15,6 +16,8 @@ export interface Category {
   image_url: string | null;
   is_active: boolean;
   sort_order: number;
+  hsn_code?: string | null;
+  gst_rate?: number | null;
   children?: Category[];
 }
 
@@ -239,9 +242,38 @@ export interface Order {
   payment_status: string;
   address_id: number;
   created_at: string;
+  partial_refund_amount?: number;
+  courier?: string | null;
+  tracking_number?: string | null;
+  tracking_url?: string | null;
+  shipped_at?: string | null;
+  delivered_at?: string | null;
+  discount_lines?: { coupon_id: number; label: string; code: string | null; amount: number; free_shipping: boolean; automatic: boolean }[] | null;
+  reminder_sent_at?: string | null;
+  shipping_amount?: number;
   user: OrderUser | null;
   address: Address | null;
   items: OrderItem[];
+}
+
+export interface OrderEvent {
+  id: number;
+  kind: string;
+  message: string;
+  actor: string | null;
+  created_at: string | null;
+}
+
+export interface OrderRefund {
+  id: number;
+  razorpay_refund_id: string;
+  amount: number;
+  created_at: string | null;
+}
+
+export interface AdminOrder extends Order {
+  events: OrderEvent[];
+  refunds: OrderRefund[];
 }
 
 export interface OrderListResponse {
@@ -409,6 +441,18 @@ export interface StoreSettings {
   flat_shipping_rate: number;
   notify_new_order: boolean;
   notify_low_stock: boolean;
+  abandoned_cart_reminders_enabled: boolean;
+  abandoned_cart_delay_hours: number;
+  gstin: string;
+  business_legal_name: string;
+  business_address: string;
+  business_state: string;
+  prices_include_gst: boolean;
+  default_gst_rate: number;
+  ga4_measurement_id: string;
+  gtm_container_id: string;
+  meta_pixel_id: string;
+  search_console_verification: string;
   meta_title: string;
   meta_description: string;
   primary_color: string;
