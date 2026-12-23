@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ChevronDown, ChevronLeft, ChevronRight,
-  FileCheck2, Heart, LogOut, Menu, Package,
+  FileCheck2, Heart, KeyRound, LogOut, Menu, Package,
   Search, Settings, ShieldCheck, ShoppingBag, User, X,
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
@@ -260,6 +260,9 @@ export default function Navbar() {
                     </Link>
                     <Link to="/damage-claims" onClick={() => setUserMenuOpen(false)} className="flex items-center gap-2 px-4 py-2.5 text-xs text-[#2B2421] hover:bg-[#EFECE6] transition-colors">
                       <FileCheck2 size={13} /> My Claims
+                    </Link>
+                    <Link to="/account/password" onClick={() => setUserMenuOpen(false)} className="flex items-center gap-2 px-4 py-2.5 text-xs text-[#2B2421] hover:bg-[#EFECE6] transition-colors">
+                      <KeyRound size={13} /> {user.has_password === false ? 'Set Password' : 'Change Password'}
                     </Link>
                     <button onClick={() => { logout(); setUserMenuOpen(false); }} className="w-full flex items-center gap-2 px-4 py-2.5 text-xs text-red-500 hover:bg-red-50 transition-colors">
                       <LogOut size={13} /> Logout
@@ -522,6 +525,11 @@ export default function Navbar() {
                       </Link>
                     );
                   })}
+                  {user && (
+                    <Link to="/account/password" onClick={closeDrawer} className="flex items-center gap-2 text-[13px] text-[#2B2421] py-1.5">
+                      <KeyRound size={13} /> {user.has_password === false ? 'Set Password' : 'Change Password'}
+                    </Link>
+                  )}
                   {(user?.is_admin || user?.is_staff) && (
                     <Link to="/admin" onClick={closeDrawer} className="flex items-center gap-2 text-[13px] font-semibold text-[#C6A15E] py-1.5">
                       <Settings size={13} /> Admin Panel

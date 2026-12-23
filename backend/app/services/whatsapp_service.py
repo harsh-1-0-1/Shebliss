@@ -29,7 +29,7 @@ def _notifications_configured() -> bool:
 def _build_item_summary(order: Order) -> str:
     item_labels: list[str] = []
     for item in order.items[:4]:
-        product_name = item.product.name if item.product else f"Product #{item.product_id}"
+        product_name = item.display_name
         item_labels.append(f"{product_name} x {item.quantity}")
 
     if len(order.items) > 4:

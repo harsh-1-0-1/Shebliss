@@ -77,28 +77,34 @@ def process_image_upload(
     """
     try:
         img = Image.open(io.BytesIO(image_bytes))
+        # JPEGs far larger than needed decode at 1/2, 1/4 or 1/8 scale, never below max_base_width
+        img.draft("RGB", (max_base_width, max_base_width))
         img.load()
     except Exception as exc:
         logger.warning("Could not open image with Pillow, will store as-is: {}", exc)
         return None
 
-    # Auto-rotate based on EXIF data (important for mobile photos)
-    img = ImageOps.exif_transpose(img)
+    # Auto-rotate based on EXIF data (important for mobile photos). In place so
+    # a full-size photo is never held twice in memory.
+    ImageOps.exif_transpose(img, in_place=True)
 
     # Normalize color mode — preserve alpha for PNGs with transparency
     has_alpha = img.mode in ("RGBA", "LA") or (
         img.mode == "P" and "transparency" in img.info
     )
-    img = img.convert("RGBA" if has_alpha else "RGB")
+    mode = "RGBA" if has_alpha else "RGB"
+    if img.mode != mode:
+        img = img.convert(mode)
 
     # Base image (capped at max_base_width)
     base_img = _resize_to_width(img, max_base_width)
+    del img
     base_bytes = _save_webp(base_img, base_quality)
 
-    # Responsive variants
+    # Responsive variants, scaled down from the base instead of the original
     variants: dict[int, bytes] = {}
     for width in VARIANT_WIDTHS:
-        variant_img = _resize_to_width(img, width)
+        variant_img = _resize_to_width(base_img, width)
         variants[width] = _save_webp(variant_img)
 
     logger.info(

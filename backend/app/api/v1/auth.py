@@ -5,10 +5,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.cdn import get_real_client_ip
 from app.core.config import settings
 from app.core.exceptions import MaintenanceModeError
+from app.core.rate_limit import limiter
 from app.core.security import get_current_active_user
 from app.db.models import User
 from app.db.session import get_db
 from app.schemas.auth import (
+    ChangePasswordRequest,
     GuestRequest,
     LoginRequest,
     RefreshRequest,
@@ -84,7 +86,22 @@ async def get_me(user: User = Depends(get_current_active_user)):
     return {
         "id": user.id, "email": user.email, "full_name": user.full_name,
         "phone": user.phone, "is_active": user.is_active, "is_admin": user.is_admin, "is_staff": user.is_staff,
+        "has_password": bool(user.hashed_password),
     }
+
+
+@router.post("/change-password", response_model=TokenResponse)
+@limiter.limit("5/minute")
+async def change_password(
+    request: Request,
+    body: ChangePasswordRequest,
+    user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await auth_service.change_password(db, user, body.current_password, body.new_password)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 
 @router.get("/google")

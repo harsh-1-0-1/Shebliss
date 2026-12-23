@@ -56,6 +56,7 @@ async def bulk_update(
             product.is_active = True
         elif action == "set_category":
             product.category_id = category_id
+            product.additional_categories = [c for c in product.additional_categories if c.id != category_id]
         elif action == "adjust_stock":
             if _has_variant_stock(product):
                 skipped.append(product.id)
@@ -69,14 +70,12 @@ async def bulk_update(
 
 
 async def _bulk_delete(db: AsyncSession, products: list[Product], not_found: list[int]) -> dict:
-    ordered = await product_service.product_ids_with_orders(db, [p.id for p in products])
-    deletable = [p for p in products if p.id not in ordered]
-    deleted = [p.id for p in deletable]
-    image_keys = await product_service.delete_products_permanently(db, deletable)
+    deleted = [p.id for p in products]
+    image_keys = await product_service.delete_products_permanently(db, products)
     await db.commit()
     for key in image_keys:
         await delete_image_file(key)
-    return {"updated": deleted, "skipped": sorted(ordered), "not_found": not_found}
+    return {"updated": deleted, "skipped": [], "not_found": not_found}
 
 
 async def export_products_csv(

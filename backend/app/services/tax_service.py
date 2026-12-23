@@ -38,13 +38,16 @@ async def invoice_tax(db: AsyncSession, store: StoreSettings, order: Order) -> d
 
     lines = []
     for item in order.items:
-        hsn, rate = _category_tax(categories, item.product.category_id if item.product else None, store.default_gst_rate)
+        category_id = item.category_id if item.category_id is not None else (
+            item.product.category_id if item.product else None
+        )
+        hsn, rate = _category_tax(categories, category_id, store.default_gst_rate)
         amount = item.unit_price * item.quantity
         share = discount * amount / gross if gross else 0.0
         taxable, tax = _split(amount - share, rate, inclusive)
         lines.append({
             "order_item_id": item.id,
-            "description": item.product.name if item.product else "Item",
+            "description": item.display_name,
             "hsn": hsn,
             "quantity": item.quantity,
             "rate": rate,

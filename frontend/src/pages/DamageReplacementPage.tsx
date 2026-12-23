@@ -16,7 +16,7 @@ const ISSUE_TYPES = [
 
 function orderSummaryLabel(order: Order): string {
   const names = order.items
-    .map((i) => i.product_name ?? `Product #${i.product_id}`)
+    .map((i) => i.product_name || 'Deleted product')
     .slice(0, 2)
     .join(', ');
   const extra = order.items.length > 2 ? ` +${order.items.length - 2} more` : '';
@@ -26,7 +26,7 @@ function orderSummaryLabel(order: Order): string {
 function orderItemsSummary(order: Order): string {
   return order.items
     .map((i) => {
-      const name = i.product_name ?? `Product #${i.product_id}`;
+      const name = i.product_name || 'Deleted product';
       return i.selected_options
         ? `${name} (${Object.values(i.selected_options).join(', ')})`
         : name;
@@ -301,7 +301,7 @@ export default function DamageReplacementPage() {
                 {selectedOrder.items.map((item) => (
                   <div key={item.id} className="flex justify-between text-gray-700">
                     <span className="font-medium">
-                      {item.product_name ?? `Product #${item.product_id}`}
+                      {item.product_name || 'Deleted product'}
                       {item.selected_options && (
                         <span className="font-normal text-gray-400 ml-1.5">
                           ({Object.values(item.selected_options).join(', ')})

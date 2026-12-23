@@ -1,9 +1,9 @@
 import re
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Category, Product
+from app.db.models import Category, Product, product_categories
 from app.schemas.category import CategoryCreate, CategoryTree, CategoryUpdate
 
 
@@ -113,6 +113,7 @@ async def delete_category(db: AsyncSession, category: Category) -> None:
     ).first()
     if product_count:
         raise ValueError("Cannot delete category with products attached")
+    await db.execute(delete(product_categories).where(product_categories.c.category_id == category.id))
     await db.delete(category)
     await db.flush()
 

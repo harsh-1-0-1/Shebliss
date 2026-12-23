@@ -36,7 +36,9 @@ def _apply_filters(
     payment_method: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    archived: bool = False,
 ):
+    q = q.where(Order.archived_at.is_not(None) if archived else Order.archived_at.is_(None))
     if status == "to_fulfil":
         q = q.where(
             or_(
@@ -108,7 +110,7 @@ async def export_orders_csv(db: AsyncSession, max_rows: int = 5000, **filters) -
     ])
     for o in result.scalars().all():
         addr = o.address
-        items = "; ".join(f"{i.product.name if i.product else i.product_id} x{i.quantity}" for i in o.items)
+        items = "; ".join(f"{i.display_name} x{i.quantity}" for i in o.items)
         writer.writerow([
             o.id,
             o.created_at.astimezone(IST).strftime("%Y-%m-%d %H:%M") if o.created_at else "",
@@ -151,6 +153,18 @@ def add_event(db: AsyncSession, order: Order, kind: str, message: str, actor: st
 async def _reload(db: AsyncSession, order: Order) -> Order:
     await db.refresh(order, ["events", "refunds"])
     return order
+
+
+async def set_archived(db: AsyncSession, order_id: int, archived: bool, actor: str | None = None) -> Order | None:
+    order = await get_order(db, order_id)
+    if not order:
+        return None
+    if archived == (order.archived_at is not None):
+        return order
+    order.archived_at = datetime.now(timezone.utc) if archived else None
+    add_event(db, order, "archive", "Order archived" if archived else "Order restored from archive", actor)
+    await db.flush()
+    return await _reload(db, order)
 
 
 async def update_status(db: AsyncSession, order_id: int, status: str, actor: str | None = None) -> Order | None:

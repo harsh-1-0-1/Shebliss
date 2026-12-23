@@ -69,6 +69,10 @@ function emptyGroup(): VariantGroupDraft {
   return { id: genId('vg'), label: '', always_show_options: false, options: [emptyOption()] };
 }
 
+function splitTips(text: string): string[] {
+  return text.split('\n').map((t) => t.trim()).filter(Boolean);
+}
+
 const productSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters'),
   description: z.string().optional(),
@@ -152,6 +156,7 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
     pricing: true,
     images: false,
     faqs: false,
+    tips: false,
     variants: false,
     seo: false,
   });
@@ -206,6 +211,12 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
   const [comboStock, setComboStock] = useState<Record<string, number>>({});
   const [uploadingComboKey, setUploadingComboKey] = useState<string | null>(null);
 
+  const [extraCategoryIds, setExtraCategoryIds] = useState<number[]>([]);
+  const [careTipsText, setCareTipsText] = useState('');
+  const [stylingTipsText, setStylingTipsText] = useState('');
+  const [shippingInfo, setShippingInfo] = useState('');
+  const [moreInfo, setMoreInfo] = useState('');
+
   // Per-product FAQ entries
   const [faqItems, setFaqItems] = useState<{ question: string; answer: string }[]>([]);
   const DEFAULT_FAQ = { question: '', answer: '' };
@@ -250,7 +261,7 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
     },
   });
   const { fields: tagFields, append: addTag, remove: removeTag } = useFieldArray({ control, name: 'tags' });
-  const [watchedPrice, watchedCost] = useWatch({ control, name: ['price', 'cost_price'] });
+  const [watchedPrice, watchedCost, watchedCategoryId] = useWatch({ control, name: ['price', 'cost_price', 'category_id'] });
   const pricingMargin = calcProfitMargin(
     Number(watchedPrice) || 0,
     watchedCost === undefined || watchedCost === null || String(watchedCost) === '' ? null : Number(watchedCost),
@@ -304,6 +315,11 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
     setComboStock({});
     setVariantError(null);
     setFaqItems(p.faqs || []);
+    setExtraCategoryIds(p.additional_category_ids ?? []);
+    setCareTipsText((p.care_tips ?? []).join('\n'));
+    setStylingTipsText((p.styling_tips ?? []).join('\n'));
+    setShippingInfo(p.shipping_info ?? '');
+    setMoreInfo(p.more_info ?? '');
   };
   // Seed default_image from the raw admin endpoint (relative key, not resolved URL).
   // Must wait for formInitialized so that variantGroups is already populated before
@@ -374,6 +390,11 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
       if (Array.isArray(rawFaqs) && rawFaqs.length > 0) {
         setFaqItems(rawFaqs.map((f: FAQItem) => ({ question: f.question || '', answer: f.answer || '' })));
       }
+      if (Array.isArray(rawProduct.additional_category_ids)) setExtraCategoryIds(rawProduct.additional_category_ids);
+      if (Array.isArray(rawProduct.care_tips)) setCareTipsText(rawProduct.care_tips.join('\n'));
+      if (Array.isArray(rawProduct.styling_tips)) setStylingTipsText(rawProduct.styling_tips.join('\n'));
+      setShippingInfo(rawProduct.shipping_info ?? '');
+      setMoreInfo(rawProduct.more_info ?? '');
     }
   }
 
@@ -519,6 +540,11 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
         ? Object.values(stockMap).reduce((sum, n) => sum + (Number(n) || 0), 0)
         : data.stock_qty;
 
+      const primaryCategoryId = Number(data.category_id);
+      const additionalCategoryIds = extraCategoryIds.filter((id) => id !== primaryCategoryId);
+      const careTips = splitTips(careTipsText);
+      const stylingTips = splitTips(stylingTipsText);
+
       type ProductPayload = {
         name: string;
         description: string;
@@ -527,6 +553,11 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
         cost_price: number | null;
         stock_qty: number;
         category_id: number;
+        additional_category_ids: number[];
+        care_tips: string[];
+        styling_tips: string[];
+        shipping_info: string;
+        more_info: string;
         badge: string | null;
         tags: string[];
         variants?: ProductVariants;
@@ -539,6 +570,11 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
         cost_price: data.cost_price ?? null,
         stock_qty: totalStock,
         category_id: data.category_id,
+        additional_category_ids: additionalCategoryIds,
+        care_tips: careTips,
+        styling_tips: stylingTips,
+        shipping_info: shippingInfo.trim(),
+        more_info: moreInfo.trim(),
         badge: data.badge || null,
         tags: data.tags?.map((t) => t.value).filter(Boolean) || [],
       };
@@ -594,6 +630,11 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
         fd.append('price', String(payload.price));
         fd.append('category_id', String(payload.category_id));
         fd.append('description', payload.description);
+        fd.append('additional_category_ids', JSON.stringify(payload.additional_category_ids));
+        fd.append('care_tips', JSON.stringify(payload.care_tips));
+        fd.append('styling_tips', JSON.stringify(payload.styling_tips));
+        if (payload.shipping_info) fd.append('shipping_info', payload.shipping_info);
+        if (payload.more_info) fd.append('more_info', payload.more_info);
         if (payload.original_price) fd.append('original_price', String(payload.original_price));
         if (payload.cost_price != null) fd.append('cost_price', String(payload.cost_price));
         fd.append('stock_qty', String(payload.stock_qty));
@@ -782,6 +823,38 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
                     />
                     <p className="text-[12px] text-gray-400 mt-1">A colorful label shown over the product image.</p>
                   </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-gray-700 mb-1 block">Also show in</label>
+                  <div className="flex flex-wrap gap-2">
+                    {allCats
+                      .filter((c) => c.id !== Number(watchedCategoryId))
+                      .map((c) => {
+                        const checked = extraCategoryIds.includes(c.id);
+                        return (
+                          <label
+                            key={c.id}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs cursor-pointer transition ${
+                              checked ? 'border-primary bg-primary/10 text-primary' : 'border-gray-200 text-gray-600 hover:border-gray-300'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              className="sr-only"
+                              checked={checked}
+                              onChange={() =>
+                                setExtraCategoryIds((prev) =>
+                                  checked ? prev.filter((id) => id !== c.id) : [...prev, c.id]
+                                )
+                              }
+                            />
+                            {c.parent_id ? `↳ ${c.name}` : c.name}
+                          </label>
+                        );
+                      })}
+                  </div>
+                  <p className="text-[12px] text-gray-400 mt-1">Pick any other collections this product should appear in.</p>
                 </div>
 
                 <div>
@@ -1038,6 +1111,68 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
                       <p className="text-xs text-gray-400 italic text-center py-2">No FAQs added yet. Default FAQs will be shown on the product page.</p>
                     )}
                   </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Section 5: Care & styling tips */}
+          <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => toggleSection('tips')}
+              className="w-full flex items-center justify-between px-5 py-4 font-semibold text-sm text-gray-800 hover:bg-gray-50 text-left"
+            >
+              <span className="flex items-center gap-2">✨ <span>Care, Shipping &amp; More Info</span></span>
+              {openSections.tips ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            </button>
+            {openSections.tips && (
+              <div className="p-5 border-t border-gray-100 space-y-4 bg-white">
+                <div>
+                  <label className="text-xs font-semibold text-gray-700 mb-1 block">Care tips</label>
+                  <textarea
+                    value={careTipsText}
+                    onChange={(e) => setCareTipsText(e.target.value)}
+                    rows={4}
+                    placeholder={'Keep away from water and perfume\nStore in the pouch it came in'}
+                    className={inputClass}
+                  />
+                  <p className="text-[12px] text-gray-400 mt-1">One tip per line. Leave empty to show the standard jewellery care tips.</p>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-gray-700 mb-1 block">Styling tips</label>
+                  <textarea
+                    value={stylingTipsText}
+                    onChange={(e) => setStylingTipsText(e.target.value)}
+                    rows={4}
+                    placeholder={'Pair with a silk saree for weddings\nLet it shine with a high neckline'}
+                    className={inputClass}
+                  />
+                  <p className="text-[12px] text-gray-400 mt-1">One tip per line. Leave empty to hide styling tips for this product.</p>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-gray-700 mb-1 block">Shipping information</label>
+                  <textarea
+                    value={shippingInfo}
+                    onChange={(e) => setShippingInfo(e.target.value)}
+                    rows={4}
+                    maxLength={3000}
+                    placeholder={'Dispatched within 1 to 2 business days\nDelivered in 3 to 7 business days'}
+                    className={inputClass}
+                  />
+                  <p className="text-[12px] text-gray-400 mt-1">Each line becomes a point. Leave empty to show the standard shipping information.</p>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-gray-700 mb-1 block">More information</label>
+                  <textarea
+                    value={moreInfo}
+                    onChange={(e) => setMoreInfo(e.target.value)}
+                    rows={4}
+                    maxLength={3000}
+                    placeholder={'Material: brass with gold-tone plating\nWeight: 18 g per pair\nClosure: push-back'}
+                    className={inputClass}
+                  />
+                  <p className="text-[12px] text-gray-400 mt-1">Materials, size, weight or anything else. Each line becomes a point. Leave empty to hide this dropdown.</p>
                 </div>
               </div>
             )}
@@ -1612,12 +1747,11 @@ export default function ProductsAdminPage() {
     const ids = [...selected];
     if (!ids.length) return;
     if (action === 'hide' && !confirm(`Hide ${ids.length} product(s) from the store?`)) return;
-    if (action === 'delete' && !confirm(`Permanently delete ${ids.length} product(s)? This can't be undone. Products that are in past orders will be kept; hide those instead.`)) return;
+    if (action === 'delete' && !confirm(`Permanently delete ${ids.length} product(s)? This can't be undone. Past orders keep showing them.`)) return;
     try {
       const result = await bulkMutation.mutateAsync({ ids, action, ...extra });
       if (action === 'delete') {
-        const kept = result.skipped.length ? ` · ${result.skipped.length} kept because they are in past orders (hide them instead)` : '';
-        toast.success(`${result.updated.length} product(s) deleted${kept}`);
+        toast.success(`${result.updated.length} product(s) deleted`);
       } else {
         const skipped = result.skipped.length ? ` · ${result.skipped.length} skipped (stock is per variant, use Inventory)` : '';
         toast.success(`${result.updated.length} product(s) updated${skipped}`);
@@ -1660,7 +1794,7 @@ export default function ProductsAdminPage() {
   }
 
   async function handleDelete(id: number, name: string) {
-    if (!confirm(`Permanently delete "${name}"? This can't be undone.`)) return;
+    if (!confirm(`Permanently delete "${name}"? This can't be undone. Past orders keep showing it.`)) return;
     try {
       await deleteMutation.mutateAsync(id);
       setSelected((prev) => {

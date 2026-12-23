@@ -14,6 +14,7 @@ from app.api.v1 import (
     coupons,
     damage_claims,
     health,
+    home_sections,
     newsletter,
     orders,
     payments,
@@ -46,6 +47,7 @@ api_router.include_router(content.admin_router)
 api_router.include_router(admin.router)
 api_router.include_router(blog.router)
 api_router.include_router(banners.router)
+api_router.include_router(home_sections.router)
 api_router.include_router(stories.router)
 api_router.include_router(testimonials.router)
 api_router.include_router(settings.router)

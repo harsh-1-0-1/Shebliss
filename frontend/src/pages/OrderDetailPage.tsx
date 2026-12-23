@@ -110,7 +110,7 @@ export default function OrderDetailPage() {
                 <img src={item.resolved_image_url} alt="" className="w-14 h-14 object-cover shrink-0" style={{ backgroundColor: '#F9F8F6' }} loading="lazy" />
               )}
               <div className="flex-1 min-w-0">
-                <p className="text-[15px] font-medium text-[#1A1A1A] font-body">{item.product_name || `Product #${item.product_id}`}</p>
+                <p className="text-[15px] font-medium text-[#1A1A1A] font-body">{item.product_name || 'Deleted product'}</p>
                 {item.selected_options && (
                   <p className="text-[12px] text-[#767676] font-body mt-0.5">{formatSelectedOptions(item.selected_options, null)}</p>
                 )}

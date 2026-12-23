@@ -47,8 +47,10 @@ async def test_admin_product_list_includes_hidden_and_restore(client: AsyncClien
     admin = await _register_and_make_admin(client)
     product = await _seed_product_and_category(client, admin)
 
-    hide = await client.delete(f"/api/v1/products/{product['id']}", headers=_auth(admin))
-    assert hide.status_code == 204
+    hide = await client.patch(
+        f"/api/v1/products/{product['id']}/active", json={"is_active": False}, headers=_auth(admin)
+    )
+    assert hide.status_code == 200
 
     public = await client.get("/api/v1/products")
     assert all(p["id"] != product["id"] for p in public.json()["items"])

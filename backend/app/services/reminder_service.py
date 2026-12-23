@@ -63,7 +63,10 @@ async def due_orders(db: AsyncSession, delay_hours: int, now: datetime | None = 
 
 
 def _items(rows) -> list[tuple[str, int]]:
-    return [(row.product.name if row.product else "Item", row.quantity) for row in rows]
+    return [
+        (getattr(row, "display_name", None) or (row.product.name if row.product else "Item"), row.quantity)
+        for row in rows
+    ]
 
 
 async def _send(user: User, items: list[tuple[str, int]]) -> bool:

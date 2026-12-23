@@ -164,6 +164,23 @@ async def authenticate(db: AsyncSession, email: str, password: str) -> User | No
     return user
 
 
+async def change_password(
+    db: AsyncSession, user: User, current_password: str | None, new_password: str
+) -> TokenResponse:
+    if user.hashed_password:
+        if not current_password:
+            raise ValueError("Enter your current password")
+        valid, _ = verify_password(current_password, user.hashed_password)
+        if not valid:
+            raise ValueError("Current password is incorrect")
+        if verify_password(new_password, user.hashed_password)[0]:
+            raise ValueError("New password must be different from your current password")
+    user.hashed_password = hash_password(new_password)
+    await db.flush()
+    logger.info("Password changed for user_id={}", user.id)
+    return await issue_tokens(user)
+
+
 # ---------------------------------------------------------------------------
 # Refresh
 # ---------------------------------------------------------------------------

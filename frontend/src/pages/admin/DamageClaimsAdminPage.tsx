@@ -181,7 +181,7 @@ function ClaimDrawer({ claim, onClose }: { claim: DamageClaim; onClose: () => vo
                   {c.order.items.map((item) => (
                     <div key={item.id} className="py-2.5 flex justify-between items-center text-xs gap-3">
                       <div>
-                        <span className="font-semibold text-gray-800">{item.product_name || `Product #${item.product_id}`}</span>
+                        <span className="font-semibold text-gray-800">{item.product_name || 'Deleted product'}</span>
                         <p className="text-[11px] text-gray-400">
                           {item.selected_options
                             ? Object.values(item.selected_options).join(', ')

@@ -26,6 +26,7 @@ from app.utils.redis import cache_delete, cache_delete_pattern
 
 
 async def invalidate_product_cache(db: AsyncSession, product_ids: set[int]) -> None:
+    product_ids = {pid for pid in product_ids if pid is not None}
     if not product_ids:
         return
     slugs = (await db.execute(select(Product.slug).where(Product.id.in_(product_ids)))).scalars().all()
@@ -163,6 +164,9 @@ async def _reserve_product_for_order(
 
     return {
         "product_id": product.id,
+        "product_name": product.name,
+        "product_slug": product.slug,
+        "category_id": product.category_id,
         "quantity": quantity,
         "unit_price": details["unit_price"],
         "selected_options": order_selected_options,

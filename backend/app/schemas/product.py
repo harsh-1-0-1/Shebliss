@@ -79,6 +79,33 @@ class FAQItem(BaseModel):
     answer: str
 
 
+MAX_TIPS = 12
+MAX_TIP_LENGTH = 300
+
+
+def normalize_tips(tips: list[str] | None) -> list[str] | None:
+    if tips is None:
+        return None
+    cleaned = [" ".join(t.split()) for t in tips if t and t.strip()]
+    if len(cleaned) > MAX_TIPS:
+        raise ValueError(f"Add at most {MAX_TIPS} tips")
+    if any(len(t) > MAX_TIP_LENGTH for t in cleaned):
+        raise ValueError(f"Each tip must be {MAX_TIP_LENGTH} characters or fewer")
+    return cleaned
+
+
+MAX_INFO_LENGTH = 3000
+
+
+def normalize_info(text: str | None) -> str | None:
+    if text is None:
+        return None
+    cleaned = text.strip()
+    if len(cleaned) > MAX_INFO_LENGTH:
+        raise ValueError(f"Keep this text to {MAX_INFO_LENGTH} characters or fewer")
+    return cleaned
+
+
 class ProductCreate(BaseModel):
     name: str
     description: str | None = None
@@ -87,11 +114,26 @@ class ProductCreate(BaseModel):
     cost_price: float | None = Field(default=None, ge=0)
     stock_qty: int = 0
     category_id: int
+    additional_category_ids: list[int] = []
     tags: list[str] = []
     badge: str | None = None
     is_active: bool = True
     variants: dict | None = None
     faqs: Optional[List[FAQItem]] = None
+    care_tips: list[str] | None = None
+    styling_tips: list[str] | None = None
+    shipping_info: str | None = None
+    more_info: str | None = None
+
+    @field_validator("care_tips", "styling_tips")
+    @classmethod
+    def validate_tips(cls, v: list[str] | None) -> list[str] | None:
+        return normalize_tips(v)
+
+    @field_validator("shipping_info", "more_info")
+    @classmethod
+    def validate_info(cls, v: str | None) -> str | None:
+        return normalize_info(v)
 
     @field_validator("variants")
     @classmethod
@@ -107,6 +149,7 @@ class ProductUpdate(BaseModel):
     cost_price: float | None = Field(default=None, ge=0)
     stock_qty: int | None = None
     category_id: int | None = None
+    additional_category_ids: list[int] | None = None
     images: list[str] | None = None
     tags: list[str] | None = None
     badge: str | None = None
@@ -116,6 +159,20 @@ class ProductUpdate(BaseModel):
     # {...} → replace variants with the provided structure.
     variants: dict | None = None
     faqs: Optional[List[FAQItem]] = None
+    care_tips: list[str] | None = None
+    styling_tips: list[str] | None = None
+    shipping_info: str | None = None
+    more_info: str | None = None
+
+    @field_validator("care_tips", "styling_tips")
+    @classmethod
+    def validate_tips(cls, v: list[str] | None) -> list[str] | None:
+        return normalize_tips(v)
+
+    @field_validator("shipping_info", "more_info")
+    @classmethod
+    def validate_info(cls, v: str | None) -> str | None:
+        return normalize_info(v)
 
     @field_validator("variants")
     @classmethod
@@ -136,6 +193,7 @@ class ProductResponse(BaseModel):
     original_price: float | None
     stock_qty: int
     category_id: int
+    additional_category_ids: list[int] = []
     images: list[str]
     tags: list[str]
     badge: str | None
@@ -143,12 +201,21 @@ class ProductResponse(BaseModel):
     created_at: datetime
     variants: dict | None = None
     faqs: Optional[List[dict]] = None
+    care_tips: list[str] = []
+    styling_tips: list[str] = []
+    shipping_info: str | None = None
+    more_info: str | None = None
     # ⚠️ NOTE on variants field image storage:
     # Despite field names like "image_url", variants store RELATIVE KEYS in the database
     # (e.g. "products/42/abc.webp"), NOT full URLs.
     # The serializer below resolves them to full URLs in API responses.
 
     model_config = {"from_attributes": True}
+
+    @field_validator("care_tips", "styling_tips", mode="before")
+    @classmethod
+    def default_tips(cls, v: list[str] | None) -> list[str]:
+        return v or []
 
     @field_serializer("images")
     def serialize_images(self, images: list[str]) -> list[str]:

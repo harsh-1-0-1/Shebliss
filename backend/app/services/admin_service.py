@@ -134,10 +134,13 @@ async def _count(db: AsyncSession, stmt) -> int:
 
 async def get_counts(db: AsyncSession) -> dict:
     return {
-        "orders_to_fulfil": await _count(db, select(func.count()).select_from(Order).where(_to_fulfil_filter())),
+        "orders_to_fulfil": await _count(
+            db, select(func.count()).select_from(Order).where(_to_fulfil_filter(), Order.archived_at.is_(None))
+        ),
         "cod_to_collect": await _count(
             db,
             select(func.count()).select_from(Order).where(
+                Order.archived_at.is_(None),
                 Order.payment_method == "cod",
                 Order.payment_status != PaymentStatus.PAID,
                 Order.status != OrderStatus.CANCELLED,
@@ -334,15 +337,18 @@ async def get_dashboard(db: AsyncSession, date_from: date, date_to: date) -> dic
             bucket["revenue"] += float(amount or 0)
 
     line_revenue = func.sum(OrderItem.unit_price * OrderItem.quantity)
+    line_name = func.coalesce(Product.name, OrderItem.product_name, "Deleted product")
     top = (await db.execute(
-        select(Product.id, Product.name, Product.images, func.sum(OrderItem.quantity), line_revenue)
-        .join(OrderItem, OrderItem.product_id == Product.id)
+        select(OrderItem.product_id, line_name, func.sum(OrderItem.quantity), line_revenue)
         .join(Order, OrderItem.order_id == Order.id)
+        .outerjoin(Product, OrderItem.product_id == Product.id)
         .where(Order.created_at >= start, Order.created_at < end, Order.payment_status == PaymentStatus.PAID)
-        .group_by(Product.id)
+        .group_by(OrderItem.product_id, line_name)
         .order_by(line_revenue.desc())
         .limit(5)
     )).all()
+    top_ids = [row[0] for row in top if row[0] is not None]
+    top_images = dict((await db.execute(select(Product.id, Product.images).where(Product.id.in_(top_ids)))).all())
 
     return {
         "date_from": date_from,
@@ -357,10 +363,10 @@ async def get_dashboard(db: AsyncSession, date_from: date, date_to: date) -> dic
             {
                 "id": pid,
                 "name": name,
-                "image": resolve_image_url(images[0]) if images else None,
+                "image": resolve_image_url(top_images[pid][0]) if top_images.get(pid) else None,
                 "quantity": int(qty or 0),
                 "revenue": round(float(rev or 0), 2),
             }
-            for pid, name, images, qty, rev in top
+            for pid, name, qty, rev in top
         ],
     }

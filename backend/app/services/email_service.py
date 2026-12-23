@@ -53,7 +53,7 @@ def _address_lines(order: Order) -> list[str]:
 def _item_rows_text(order: Order) -> str:
     rows: list[str] = []
     for item in order.items:
-        product_name = item.product.name if item.product else f"Product #{item.product_id}"
+        product_name = item.display_name
         options = ""
         if item.selected_options:
             options = " (" + ", ".join(f"{key}: {value}" for key, value in item.selected_options.items()) + ")"
@@ -67,7 +67,7 @@ def _item_rows_text(order: Order) -> str:
 def _item_rows_html(order: Order) -> str:
     rows: list[str] = []
     for item in order.items:
-        product_name = item.product.name if item.product else f"Product #{item.product_id}"
+        product_name = item.display_name
         options = ""
         if item.selected_options:
             options = "<br><span style=\"color:#6b7280;font-size:12px;\">" + html.escape(
@@ -332,7 +332,7 @@ For any questions, reply to this email with your ticket reference {claim.ticket_
 
     # Admin email
     item_list = ", ".join(
-        (item.product.name if item.product else f"Product #{item.product_id}")
+        item.display_name
         for item in claim.order.items[:3]
     )
     if len(claim.order.items) > 3:

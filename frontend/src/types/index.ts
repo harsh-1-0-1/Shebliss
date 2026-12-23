@@ -6,6 +6,7 @@ export interface User {
   is_active: boolean;
   is_admin: boolean;
   is_staff?: boolean;
+  has_password?: boolean;
 }
 
 export interface Category {
@@ -36,6 +37,7 @@ export interface Product {
   cost_price?: number | null;
   stock_qty: number;
   category_id: number;
+  additional_category_ids?: number[];
   images: string[];
   tags: string[];
   badge: string | null;
@@ -43,6 +45,35 @@ export interface Product {
   created_at: string;
   variants: ProductVariants | null;
   faqs?: FAQItem[] | null;
+  care_tips?: string[];
+  styling_tips?: string[];
+  shipping_info?: string | null;
+  more_info?: string | null;
+}
+
+export interface HomeSection {
+  id: number;
+  title: string;
+  subtitle: string | null;
+  products: Product[];
+}
+
+export interface HomeSectionProductBrief {
+  id: number;
+  name: string;
+  slug: string;
+  price: number;
+  image: string | null;
+  is_active: boolean;
+}
+
+export interface AdminHomeSection {
+  id: number;
+  title: string;
+  subtitle: string | null;
+  sort_order: number;
+  is_active: boolean;
+  products: HomeSectionProductBrief[];
 }
 
 // New flexible variant system types
@@ -216,7 +247,8 @@ export interface Address {
 
 export interface OrderItem {
   id: number;
-  product_id: number;
+  product_id: number | null;
+  product_slug?: string | null;
   product_name: string | null;
   quantity: number;
   unit_price: number;
@@ -252,6 +284,7 @@ export interface Order {
   delivered_at?: string | null;
   discount_lines?: { coupon_id: number; label: string; code: string | null; amount: number; free_shipping: boolean; automatic: boolean }[] | null;
   reminder_sent_at?: string | null;
+  archived_at?: string | null;
   shipping_amount?: number;
   user: OrderUser | null;
   address: Address | null;
