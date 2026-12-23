@@ -1,4 +1,5 @@
 import secrets
+from datetime import timedelta
 from urllib.parse import urlencode
 
 import httpx
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.exceptions import MaintenanceModeError
 from app.core.security import (
+    GUEST_SCOPE,
     create_access_token,
     create_refresh_token,
     decode_token,
@@ -17,7 +19,7 @@ from app.core.security import (
     hash_token,
     verify_password,
 )
-from app.db.models import User
+from app.db.models import Address, Order, User
 from app.schemas.auth import TokenResponse
 from app.utils import redis as redis_mod
 
@@ -27,6 +29,8 @@ OAUTH_STATE_PREFIX = "oauth_state:"
 
 RATE_LIMIT_MAX = 5
 RATE_LIMIT_WINDOW = 60  # seconds
+
+GUEST_TOKEN_EXPIRE = timedelta(hours=2)
 
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -66,6 +70,17 @@ async def issue_tokens(user: User) -> TokenResponse:
     refresh = create_refresh_token(user.id)
     await _store_refresh_token(user.id, refresh)
     return TokenResponse(access_token=access, refresh_token=refresh)
+
+
+async def issue_guest_token(db: AsyncSession, user: User) -> TokenResponse:
+    address_floor = await db.scalar(select(func.max(Address.id)).where(Address.user_id == user.id))
+    order_floor = await db.scalar(select(func.max(Order.id)).where(Order.user_id == user.id))
+    access = create_access_token(
+        user.id,
+        GUEST_TOKEN_EXPIRE,
+        {"scope": GUEST_SCOPE, "af": address_floor or 0, "of": order_floor or 0},
+    )
+    return TokenResponse(access_token=access, refresh_token="")
 
 
 # ---------------------------------------------------------------------------
@@ -113,16 +128,7 @@ async def guest_register_or_login(
     if user:
         if not user.is_active:
             raise ValueError("Account deactivated. Contact support.")
-        updated = False
-        if not user.phone and phone:
-            user.phone = phone
-            updated = True
-        if (not user.full_name or user.full_name == email.split('@')[0]) and full_name:
-            user.full_name = full_name
-            updated = True
-        if updated:
-            await db.flush()
-        logger.info("Guest login for existing user: id={} email={}", user.id, user.email)
+        logger.info("Guest checkout for existing user: id={} email={}", user.id, user.email)
         return user
 
     user = User(

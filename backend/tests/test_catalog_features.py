@@ -1,10 +1,12 @@
 import pytest
 from httpx import AsyncClient
 
+from app.core.security import create_access_token
 from tests.conftest import (
     REGULAR_USER,
     _register_and_make_admin,
     _register_user,
+    _seed_address,
     _seed_category,
     _seed_product_and_category,
 )
@@ -186,7 +188,8 @@ async def test_passwordless_account_can_set_password(client: AsyncClient):
     guest = await client.post(
         "/api/v1/auth/guest", json={"email": "guest@example.com", "full_name": "Guest Buyer"}
     )
-    token = guest.json()["access_token"]
+    user_id = (await client.get("/api/v1/auth/me", headers=_auth(guest.json()["access_token"]))).json()["id"]
+    token = create_access_token(user_id)
     me = await client.get("/api/v1/auth/me", headers=_auth(token))
     assert me.json()["has_password"] is False
 
@@ -196,3 +199,58 @@ async def test_passwordless_account_can_set_password(client: AsyncClient):
     assert resp.status_code == 200, resp.text
     login = await client.post("/api/v1/auth/login", json={"email": "guest@example.com", "password": "FirstPass123!"})
     assert login.status_code == 200
+
+
+async def test_guest_checkout_cannot_set_password(client: AsyncClient):
+    guest = await client.post(
+        "/api/v1/auth/guest", json={"email": "guest@example.com", "full_name": "Guest Buyer"}
+    )
+    assert guest.json()["refresh_token"] == ""
+    resp = await client.post(
+        "/api/v1/auth/change-password",
+        json={"new_password": "FirstPass123!"},
+        headers=_auth(guest.json()["access_token"]),
+    )
+    assert resp.status_code == 403
+    login = await client.post("/api/v1/auth/login", json={"email": "guest@example.com", "password": "FirstPass123!"})
+    assert login.status_code == 401
+
+
+async def test_guest_checkout_with_existing_email_does_not_open_account(client: AsyncClient):
+    owner = await _register_user(client)
+    old_address = await _seed_address(client, owner)
+
+    guest = await client.post(
+        "/api/v1/auth/guest",
+        json={"email": REGULAR_USER["email"].upper(), "full_name": "Someone Else", "phone": "9000000000"},
+    )
+    assert guest.status_code == 200, guest.text
+    token = guest.json()["access_token"]
+
+    me = (await client.get("/api/v1/auth/me", headers=_auth(token))).json()
+    assert me["is_guest"] is True
+    assert me["full_name"] == ""
+    assert (await client.get("/api/v1/addresses", headers=_auth(token))).json() == []
+    assert (await client.get("/api/v1/orders", headers=_auth(token))).json()["total"] == 0
+    assert (await client.delete(f"/api/v1/addresses/{old_address['id']}", headers=_auth(token))).status_code == 403
+    assert (await client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": None, "new_password": "Hijack123!"},
+        headers=_auth(token),
+    )).status_code == 403
+
+    reused = await client.post(
+        "/api/v1/orders/direct-checkout",
+        json={"address_id": old_address["id"], "items": [], "payment_method": "cod"},
+        headers=_auth(token),
+    )
+    assert reused.status_code in (400, 422)
+
+    new_address = await _seed_address(client, token)
+    listed = (await client.get("/api/v1/addresses", headers=_auth(token))).json()
+    assert [a["id"] for a in listed] == [new_address["id"]]
+    assert listed[0]["is_default"] is False
+
+    owner_me = (await client.get("/api/v1/auth/me", headers=_auth(owner))).json()
+    assert owner_me["full_name"] == REGULAR_USER["full_name"]
+    assert owner_me["phone"] is None

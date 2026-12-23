@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import get_current_active_user, get_optional_user
+from app.core.security import CheckoutUser, get_checkout_user, get_optional_checkout_user
 from app.db.models import User
 from app.db.session import get_db
 from app.schemas.cart import (
@@ -44,7 +44,7 @@ async def get_cart(
     response: Response,
     cart_session_id: str | None = Cookie(default=None),
     x_cart_session_id: str | None = Header(default=None, alias=SESSION_HEADER),
-    user: User | None = Depends(get_optional_user),
+    user: User | None = Depends(get_optional_checkout_user),
     db: AsyncSession = Depends(get_db),
 ):
     if user:
@@ -61,7 +61,7 @@ async def add_cart_item(
     response: Response,
     cart_session_id: str | None = Cookie(default=None),
     x_cart_session_id: str | None = Header(default=None, alias=SESSION_HEADER),
-    user: User | None = Depends(get_optional_user),
+    user: User | None = Depends(get_optional_checkout_user),
     db: AsyncSession = Depends(get_db),
 ):
     if user:
@@ -86,7 +86,7 @@ async def update_cart_item(
     response: Response,
     cart_session_id: str | None = Cookie(default=None),
     x_cart_session_id: str | None = Header(default=None, alias=SESSION_HEADER),
-    user: User | None = Depends(get_optional_user),
+    user: User | None = Depends(get_optional_checkout_user),
     db: AsyncSession = Depends(get_db),
 ):
     if user:
@@ -108,7 +108,7 @@ async def delete_cart_item(
     response: Response,
     cart_session_id: str | None = Cookie(default=None),
     x_cart_session_id: str | None = Header(default=None, alias=SESSION_HEADER),
-    user: User | None = Depends(get_optional_user),
+    user: User | None = Depends(get_optional_checkout_user),
     db: AsyncSession = Depends(get_db),
 ):
     if user:
@@ -127,8 +127,8 @@ async def delete_cart_item(
 @router.post("/merge", response_model=CartResponse)
 async def merge_carts(
     body: CartMergeRequest,
-    user: User = Depends(get_current_active_user),
+    checkout_user: CheckoutUser = Depends(get_checkout_user),
     db: AsyncSession = Depends(get_db),
 ):
-    cart = await cart_service.merge_guest_cart(db, user.id, body.session_id)
+    cart = await cart_service.merge_guest_cart(db, checkout_user.user.id, body.session_id)
     return cart_service.build_cart_response(cart)

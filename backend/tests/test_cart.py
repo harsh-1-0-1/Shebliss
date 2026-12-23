@@ -475,3 +475,47 @@ def test_variant_groups_out_of_stock_raises_when_validating():
     p = _MockProduct(price=99.0, stock_qty=0, variants=low_stock_variants)
     with pytest.raises(ValueError, match="out of stock"):
         calculate_variant_price(p, ["o1"], validate_stock=True)
+
+
+async def test_guest_checkout_on_existing_account_only_sees_own_cart_and_orders(client: AsyncClient):
+    admin = await _register_and_make_admin(client)
+    product = await _seed_product_and_category(client, admin, stock=20)
+    owner = await _register_user(client)
+    await client.post(
+        "/api/v1/cart/items",
+        json={"product_id": product["id"], "quantity": 2},
+        headers={"Authorization": f"Bearer {owner}"},
+    )
+
+    resp_guest = await client.post("/api/v1/cart/items", json={"product_id": product["id"], "quantity": 1})
+    session_id = resp_guest.cookies.get("cart_session_id")
+    guest = await client.post(
+        "/api/v1/auth/guest",
+        json={"email": REGULAR_USER["email"], "full_name": "Guest Buyer"},
+        headers={"X-Cart-Session-Id": session_id},
+    )
+    headers = {"Authorization": f"Bearer {guest.json()['access_token']}"}
+
+    merged = await client.post("/api/v1/cart/merge", json={"session_id": session_id}, headers=headers)
+    assert merged.status_code == 200
+    cart = (await client.get("/api/v1/cart", headers=headers)).json()
+    assert [i["quantity"] for i in cart["items"]] == [1]
+
+    address = await client.post(
+        "/api/v1/addresses",
+        json={
+            "full_name": "Guest Buyer", "phone": "9000000000", "line1": "1 Lane",
+            "city": "Pune", "state": "Maharashtra", "pincode": "411001", "is_default": True,
+        },
+        headers=headers,
+    )
+    order = await client.post(
+        "/api/v1/orders/checkout",
+        json={"address_id": address.json()["id"], "cart_id": cart["id"], "payment_method": "cod"},
+        headers=headers,
+    )
+    assert order.status_code == 201, order.text
+    order_id = order.json()["order_id"]
+
+    assert (await client.get(f"/api/v1/orders/{order_id}", headers=headers)).status_code == 200
+    assert (await client.get("/api/v1/orders", headers=headers)).json()["total"] == 1
