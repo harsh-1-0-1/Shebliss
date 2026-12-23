@@ -23,6 +23,9 @@ import io
 import ipaddress
 import posixpath
 import re
+import shutil
+import tempfile
+import uuid
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass
@@ -33,11 +36,11 @@ import httpx
 from loguru import logger
 from PIL import Image
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.models import Category, Product
 from app.schemas.product import ProductCreate, ProductUpdate
-from app.services import product_service
+from app.services import category_service, product_service
 from app.utils.image_processing import (
     PRODUCT_BASE_QUALITY,
     PRODUCT_MAX_BASE_WIDTH,
@@ -937,6 +940,122 @@ async def run_import(
         "total": len(rows),
         "next_row": min(row_end, len(rows)),
     }
+
+
+# ---------------------------------------------------------------------------
+# Background import jobs
+# ---------------------------------------------------------------------------
+
+JOB_DIR = Path(tempfile.gettempdir()) / "shebliss-bulk-import"
+MAX_KEPT_JOBS = 20
+
+_jobs: dict[str, dict] = {}
+_job_tasks: set[asyncio.Task] = set()
+
+
+class ImportJobRunningError(RuntimeError):
+    pass
+
+
+def get_import_job(job_id: str) -> dict | None:
+    return _jobs.get(job_id)
+
+
+def _prune_jobs() -> None:
+    finished = [job_id for job_id, job in _jobs.items() if job["status"] != "running"]
+    for job_id in finished[: max(0, len(_jobs) - MAX_KEPT_JOBS)]:
+        _jobs.pop(job_id, None)
+
+
+def _save_job_files(job_dir: Path, data: bytes, zip_bytes: bytes | None, is_xlsx: bool) -> tuple[Path, Path | None]:
+    job_dir.mkdir(parents=True)
+    source = job_dir / ("products.xlsx" if is_xlsx else "products.csv")
+    source.write_bytes(data)
+    images = None
+    if zip_bytes:
+        images = job_dir / "images.zip"
+        images.write_bytes(zip_bytes)
+    return source, images
+
+
+async def start_import_job(
+    session_factory: async_sessionmaker[AsyncSession],
+    data: bytes,
+    zip_bytes: bytes | None,
+    is_xlsx: bool,
+    row_start: int = 0,
+) -> dict:
+    """Save the upload to a temp folder and import it in the background.
+
+    The request returns at once; the admin UI polls get_import_job, so no single
+    request runs long enough to hit the proxy timeout. One job runs at a time.
+    """
+    if any(job["status"] == "running" for job in _jobs.values()):
+        raise ImportJobRunningError("Another import is still running; wait for it to finish")
+    job_id = uuid.uuid4().hex
+    job_dir = JOB_DIR / job_id
+    source, images = await asyncio.to_thread(_save_job_files, job_dir, data, zip_bytes, is_xlsx)
+    job = {
+        "id": job_id,
+        "status": "running",
+        "done": row_start,
+        "total": 0,
+        "created": 0,
+        "updated": 0,
+        "errors": [],
+        "warnings": [],
+        "detail": None,
+    }
+    _jobs[job_id] = job
+    task = asyncio.create_task(_run_import_job(job, session_factory, job_dir, source, images, is_xlsx, row_start))
+    _job_tasks.add(task)
+    task.add_done_callback(_job_tasks.discard)
+    return job
+
+
+async def _run_import_job(
+    job: dict,
+    session_factory: async_sessionmaker[AsyncSession],
+    job_dir: Path,
+    source: Path,
+    images: Path | None,
+    is_xlsx: bool,
+    row_start: int,
+) -> None:
+    try:
+        data = await asyncio.to_thread(source.read_bytes)
+        embedded: dict[int, list[bytes]] | None = None
+        zf = name_map = None
+        if is_xlsx:
+            rows, embedded = await asyncio.to_thread(parse_xlsx, data)
+        else:
+            rows = parse_csv(data)
+            zip_bytes = await asyncio.to_thread(images.read_bytes) if images else None
+            zf, name_map = open_zip(zip_bytes)
+        del data
+        job["total"] = len(rows)
+
+        async with session_factory() as db:
+            categories = await category_service.get_all_categories_include_inactive(db)
+            cat_map, ambiguous = build_category_map(categories)
+            for start in range(row_start, len(rows)):
+                result = await run_import(
+                    db, rows, zf, name_map, cat_map, ambiguous, embedded_by_row=embedded,
+                    row_start=start, row_limit=1,
+                )
+                job["created"] += result["created"]
+                job["updated"] += result["updated"]
+                job["errors"].extend(result["errors"])
+                job["warnings"].extend(result["warnings"])
+                job["done"] = result["next_row"]
+        job["status"] = "done"
+    except Exception as exc:
+        logger.exception("Bulk import job {} failed", job["id"])
+        job["status"] = "failed"
+        job["detail"] = str(exc) or exc.__class__.__name__
+    finally:
+        await asyncio.to_thread(shutil.rmtree, job_dir, True)
+        _prune_jobs()
 
 
 # ---------------------------------------------------------------------------

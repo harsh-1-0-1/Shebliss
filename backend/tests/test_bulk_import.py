@@ -532,3 +532,72 @@ async def test_cost_price_not_below_price_warns(client: AsyncClient, admin_token
     assert body["rows"][0]["status"] == "ok"
     assert any("no profit" in w for w in body["warnings"])
     assert body["rows"][1]["errors"] == ["cost_price cannot be negative"]
+
+
+JOBS_URL = "/api/v1/products/bulk-import/jobs"
+
+
+async def _wait_for_job(client: AsyncClient, token: str, job_id: str) -> dict:
+    import asyncio
+
+    for _ in range(200):
+        resp = await client.get(f"{JOBS_URL}/{job_id}", headers={"Authorization": f"Bearer {token}"})
+        assert resp.status_code == 200, resp.text
+        job = resp.json()
+        if job["status"] != "running":
+            return job
+        await asyncio.sleep(0.05)
+    raise AssertionError("import job did not finish")
+
+
+@pytest.mark.asyncio
+async def test_import_job_runs_in_background_and_reports_progress(client: AsyncClient, admin_token: str):
+    await _seed_category(client, admin_token, "Earrings")
+    csv_bytes = _csv(
+        "Alpha Earring,Earrings,100,,,,,,\n"
+        "Beta Earring,Earrings,abc,,,,,,\n"
+        "Gamma Earring,Earrings,300,,,,,,\n"
+    )
+    resp = await _post(client, admin_token, JOBS_URL, csv_bytes)
+    assert resp.status_code == 202, resp.text
+    job = await _wait_for_job(client, admin_token, resp.json()["id"])
+
+    assert job["status"] == "done"
+    assert (job["created"], job["updated"], job["done"], job["total"]) == (2, 0, 3, 3)
+    assert [e["row"] for e in job["errors"]] == [2]
+
+    listing = await client.get("/api/v1/products")
+    assert listing.json()["total"] == 2
+
+
+@pytest.mark.asyncio
+async def test_import_job_resumes_from_row(client: AsyncClient, admin_token: str):
+    await _seed_category(client, admin_token, "Earrings")
+    csv_bytes = _csv("Alpha Earring,Earrings,100,,,,,,\nBeta Earring,Earrings,200,,,,,,\n")
+    resp = await client.post(
+        JOBS_URL,
+        files=_files(csv_bytes),
+        data={"row_start": "1"},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert resp.status_code == 202, resp.text
+    job = await _wait_for_job(client, admin_token, resp.json()["id"])
+    assert (job["status"], job["created"], job["done"]) == ("done", 1, 2)
+
+    listing = await client.get("/api/v1/products")
+    assert [p["name"] for p in listing.json()["items"]] == ["Beta Earring"]
+
+
+@pytest.mark.asyncio
+async def test_import_job_bad_file_fails_job(client: AsyncClient, admin_token: str):
+    resp = await _post(client, admin_token, JOBS_URL, b"nope,nothing\n1,2\n")
+    assert resp.status_code == 202, resp.text
+    job = await _wait_for_job(client, admin_token, resp.json()["id"])
+    assert job["status"] == "failed"
+    assert job["detail"]
+
+
+@pytest.mark.asyncio
+async def test_unknown_import_job_is_404(client: AsyncClient, admin_token: str):
+    resp = await client.get(f"{JOBS_URL}/missing", headers={"Authorization": f"Bearer {admin_token}"})
+    assert resp.status_code == 404

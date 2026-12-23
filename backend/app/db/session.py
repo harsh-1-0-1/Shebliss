@@ -43,6 +43,10 @@ def _after_cursor_execute(conn, cursor, statement, parameters, context, executem
         )
 
 
+def get_session_factory() -> async_sessionmaker[AsyncSession]:
+    return async_session_factory
+
+
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
     async with async_session_factory() as session:
         try:

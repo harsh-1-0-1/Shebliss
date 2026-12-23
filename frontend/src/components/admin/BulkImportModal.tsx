@@ -11,6 +11,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { isAxiosError } from 'axios';
 import api from '@/lib/api';
 import { getApiErrorDetail } from '@/lib/apiError';
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
@@ -39,7 +40,20 @@ interface ImportReport {
   next_row: number;
 }
 
-const IMPORT_BATCH_SIZE = 5;
+interface ImportJob {
+  id: string;
+  status: 'running' | 'done' | 'failed';
+  done: number;
+  total: number;
+  created: number;
+  updated: number;
+  errors: ImportReport['errors'];
+  warnings: string[];
+  detail: string | null;
+}
+
+const JOB_POLL_MS = 2000;
+const JOB_MAX_POLL_MISSES = 15;
 
 export default function BulkImportModal({ onClose }: { onClose: () => void }) {
   useBodyScrollLock(true);
@@ -112,23 +126,36 @@ export default function BulkImportModal({ onClose }: { onClose: () => void }) {
   async function handleImport(startRow = 0) {
     setError(null);
     setBusy('import');
-    const data: ImportReport = { created: 0, updated: 0, errors: [], warnings: [], total: 0, next_row: startRow };
+    let done = startRow;
     try {
-      let start = startRow;
-      do {
-        const form = buildForm();
-        form.append('row_start', String(start));
-        form.append('row_limit', String(IMPORT_BATCH_SIZE));
-        const { data: batch } = await api.post<ImportReport>('/products/bulk-import', form);
-        data.created += batch.created;
-        data.updated += batch.updated;
-        data.errors.push(...batch.errors);
-        data.warnings!.push(...(batch.warnings ?? []));
-        data.total = batch.total;
-        data.next_row = batch.next_row;
-        start = batch.next_row;
-        setProgress({ done: start, total: batch.total });
-      } while (start < data.total);
+      const form = buildForm();
+      form.append('row_start', String(startRow));
+      const { data: started } = await api.post<ImportJob>('/products/bulk-import/jobs', form);
+      let job = started;
+      let misses = 0;
+      while (job.status === 'running') {
+        await new Promise((resolve) => setTimeout(resolve, JOB_POLL_MS));
+        try {
+          ({ data: job } = await api.get<ImportJob>(`/products/bulk-import/jobs/${started.id}`));
+          misses = 0;
+        } catch (err) {
+          if (isAxiosError(err) && err.response?.status === 404) throw err;
+          if (++misses >= JOB_MAX_POLL_MISSES) throw err;
+          continue;
+        }
+        done = job.done;
+        if (job.total) setProgress({ done: job.done, total: job.total });
+      }
+      if (job.status === 'failed') throw new Error(job.detail || 'Import failed');
+
+      const data: ImportReport = {
+        created: job.created,
+        updated: job.updated,
+        errors: job.errors,
+        warnings: job.warnings,
+        total: job.total,
+        next_row: job.done,
+      };
       setResumeRow(0);
       setResult(data);
       setPhase('done');
@@ -139,11 +166,11 @@ export default function BulkImportModal({ onClose }: { onClose: () => void }) {
         toast(`${data.created} created, ${data.updated} updated, ${data.errors.length} failed`);
       }
     } catch (err) {
-      const detail = getApiErrorDetail(err, 'Import failed');
-      setResumeRow(data.next_row);
+      const detail = err instanceof Error && !isAxiosError(err) ? err.message : getApiErrorDetail(err, 'Import failed');
+      setResumeRow(done);
       setError(
-        data.next_row > 0
-          ? `${detail}. Rows 1–${data.next_row} are already imported; continue from row ${data.next_row + 1} to finish the rest.`
+        done > 0
+          ? `${detail}. Rows 1–${done} are already imported; continue from row ${done + 1} to finish the rest.`
           : detail,
       );
       qc.invalidateQueries({ queryKey: ['products'] });
