@@ -5,11 +5,11 @@ from typing import Annotated, Literal, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.rate_limit import limiter
 from app.core.security import require_staff_or_admin
-from app.db.session import get_db
+from app.db.session import get_db, get_session_factory
 from app.schemas.product import (
     AdminProductListResponse,
     AdminProductResponse,
@@ -274,6 +274,32 @@ async def bulk_import(
         db, rows, zf, name_map, cat_map, ambiguous, embedded_by_row=embedded,
         row_start=row_start, row_limit=row_limit,
     )
+
+
+@router.post("/bulk-import/jobs", status_code=status.HTTP_202_ACCEPTED)
+@limiter.limit("60/hour")
+async def start_bulk_import_job(
+    request: Request,
+    source_file: UploadFile = File(..., alias="csv_file"),
+    images_zip: UploadFile | None = File(None),
+    row_start: int = Form(0, ge=0),
+    session_factory: async_sessionmaker[AsyncSession] = Depends(get_session_factory),
+    _admin=Depends(require_staff_or_admin),
+):
+    """Upload once, import in the background; poll GET /bulk-import/jobs/{id}."""
+    data, zip_bytes, is_xlsx = await _read_bulk_inputs(source_file, images_zip)
+    try:
+        return await bulk_import_service.start_import_job(session_factory, data, zip_bytes, is_xlsx, row_start)
+    except bulk_import_service.ImportJobRunningError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+@router.get("/bulk-import/jobs/{job_id}")
+async def get_bulk_import_job(job_id: str, _admin=Depends(require_staff_or_admin)):
+    job = bulk_import_service.get_import_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Import job not found; the server may have restarted")
+    return job
 
 
 @router.get("/admin", response_model=AdminProductListResponse)
