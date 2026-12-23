@@ -29,6 +29,7 @@ import type { ProductBulkActionName } from '@/hooks/useAdmin';
 import api from '@/lib/api';
 import { getApiErrorDetail } from '@/lib/apiError';
 import { PLACEHOLDER_IMAGE } from '@/lib/branding';
+import OptimizedImage from '@/components/common/OptimizedImage';
 import { useQueryClient } from '@tanstack/react-query';
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
 import BulkImportModal from '@/components/admin/BulkImportModal';
@@ -1032,7 +1033,7 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
                     <div className="grid grid-cols-4 gap-3 mt-4">
                       {productImages.map((url, idx) => (
                         <div key={idx} className="relative aspect-square border rounded-lg overflow-hidden group bg-gray-50">
-                          <img src={url} alt="Gallery" className="w-full h-full object-cover" />
+                          <OptimizedImage widths={[400]} sizes="(min-width: 768px) 120px, 25vw" src={url} alt="Gallery" className="w-full h-full object-cover" />
                           <button
                             type="button"
                             onClick={() => handleRemoveImageUrl(idx)}
@@ -1289,7 +1290,7 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
                                     <Loader2 size={14} className="animate-spin text-primary" />
                                   ) : opt.image_urls[0] ? (
                                     <>
-                                      <img src={opt.image_urls[0]} alt={opt.name || 'option'} className="h-full w-full object-cover" />
+                                      <OptimizedImage widths={[400]} sizes="64px" src={opt.image_urls[0]} alt={opt.name || 'option'} className="h-full w-full object-cover" />
                                       <span className="absolute -top-0.5 -right-0.5 h-4 w-4 rounded-full bg-primary text-white text-[10px] font-bold flex items-center justify-center">{opt.image_urls.length}</span>
                                     </>
                                   ) : (
@@ -1389,7 +1390,7 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
                                   {uploadingOptionImage === opt.id
                                     ? <Loader2 size={12} className="animate-spin" />
                                     : opt.image_urls[0]
-                                    ? <img src={opt.image_urls[0]} alt="" className="h-4 w-4 rounded object-cover" />
+                                    ? <OptimizedImage widths={[400]} sizes="16px" src={opt.image_urls[0]} alt="" className="h-4 w-4 rounded object-cover" />
                                     : <Upload size={12} />}
                                   <span>{opt.image_urls.length > 0 ? `${opt.image_urls.length} photo${opt.image_urls.length > 1 ? 's' : ''}` : 'Add photo'}</span>
                                   <input
@@ -1535,7 +1536,7 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
                                         <div className="flex flex-wrap gap-1.5">
                                           {imgs.map((url, idx) => (
                                             <div key={idx} className="relative group h-12 w-12 rounded border overflow-hidden bg-gray-50 shrink-0">
-                                              <img src={url} alt="" className="h-full w-full object-cover" />
+                                              <OptimizedImage widths={[400]} sizes="48px" src={url} alt="" className="h-full w-full object-cover" />
                                               <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                                                 <button
                                                   type="button"
@@ -1588,7 +1589,7 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
                   <div className="flex gap-3 items-center">
                     <div className="h-16 w-16 rounded-lg border overflow-hidden bg-white shrink-0 flex items-center justify-center">
                       {defaultImageUrl
-                        ? <img src={defaultImageUrl} alt="Default" className="h-full w-full object-cover" />
+                        ? <OptimizedImage widths={[400]} sizes="64px" src={defaultImageUrl} alt="Default" className="h-full w-full object-cover" />
                         : <ImageIcon size={22} className="text-gray-300" />}
                     </div>
                     <div className="flex-1">
@@ -1724,6 +1725,7 @@ export default function ProductsAdminPage() {
   const { data: categories } = useCategories();
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [bulkCategory, setBulkCategory] = useState('');
+  const [deleting, setDeleting] = useState<number | null>(null);
   const [exporting, setExporting] = useState(false);
 
   const listFilters = {
@@ -1748,6 +1750,7 @@ export default function ProductsAdminPage() {
     if (!ids.length) return;
     if (action === 'hide' && !confirm(`Hide ${ids.length} product(s) from the store?`)) return;
     if (action === 'delete' && !confirm(`Permanently delete ${ids.length} product(s)? This can't be undone. Past orders keep showing them.`)) return;
+    if (action === 'delete') setDeleting(ids.length);
     try {
       const result = await bulkMutation.mutateAsync({ ids, action, ...extra });
       if (action === 'delete') {
@@ -1760,6 +1763,8 @@ export default function ProductsAdminPage() {
       setBulkCategory('');
     } catch (err) {
       toast.error(getApiErrorDetail(err, 'Bulk update failed'));
+    } finally {
+      setDeleting(null);
     }
   }
 
@@ -1795,6 +1800,7 @@ export default function ProductsAdminPage() {
 
   async function handleDelete(id: number, name: string) {
     if (!confirm(`Permanently delete "${name}"? This can't be undone. Past orders keep showing it.`)) return;
+    setDeleting(1);
     try {
       await deleteMutation.mutateAsync(id);
       setSelected((prev) => {
@@ -1805,6 +1811,8 @@ export default function ProductsAdminPage() {
       toast.success('Product deleted');
     } catch (err) {
       toast.error(getApiErrorDetail(err, 'Failed to delete product'));
+    } finally {
+      setDeleting(null);
     }
   }
 
@@ -1855,7 +1863,17 @@ export default function ProductsAdminPage() {
 
   return (
     <div className="space-y-4">
-      
+      {deleting !== null && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-white/70 backdrop-blur-[1px] cursor-wait" role="alertdialog" aria-busy="true" aria-label="Deleting products">
+          <div className="flex items-center gap-3 rounded-xl border bg-white px-5 py-4 shadow-lg">
+            <Loader2 size={20} className="animate-spin text-red-600" />
+            <span className="text-sm font-semibold text-gray-800">
+              Deleting {deleting} product{deleting === 1 ? '' : 's'}…
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Title Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -2011,9 +2029,11 @@ export default function ProductsAdminPage() {
                   </td>
                   <td className="px-5 py-3">
                     <div className="flex items-center gap-3">
-                      <img
+                      <OptimizedImage
                         src={p.images?.[0] || PLACEHOLDER_IMAGE}
                         alt={p.name}
+                        widths={[400]}
+                        sizes="40px"
                         className="w-10 h-10 rounded-lg object-cover bg-gray-100 shrink-0 border"
                       />
                       <div>
@@ -2099,11 +2119,12 @@ export default function ProductsAdminPage() {
         ) : (
           displayedItems.map((p) => (
             <div key={p.id} className="bg-white rounded-xl border p-3 flex gap-3 shadow-sm">
-              <img
+              <OptimizedImage
                 src={p.images?.[0] || PLACEHOLDER_IMAGE}
                 alt={p.name}
+                widths={[400]}
+                sizes="48px"
                 className="w-12 h-12 rounded-lg object-cover shrink-0 border bg-gray-50"
-                loading="lazy"
               />
               <div className="flex-1 min-w-0">
                 <span className="font-semibold text-sm block truncate text-gray-900">{p.name}</span>

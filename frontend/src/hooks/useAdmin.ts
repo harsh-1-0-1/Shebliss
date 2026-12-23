@@ -285,6 +285,16 @@ export interface ProductBulkResult {
   not_found: number[];
 }
 
+function removeProductsFromAdminLists(qc: ReturnType<typeof useQueryClient>, ids: number[]) {
+  if (!ids.length) return;
+  const gone = new Set(ids);
+  qc.setQueriesData<ProductListResponse>({ queryKey: ['products', 'admin'] }, (old) => {
+    if (!old?.items) return old;
+    const items = old.items.filter((p) => !gone.has(p.id));
+    return { ...old, items, total: Math.max(0, old.total - (old.items.length - items.length)) };
+  });
+}
+
 export function useBulkProducts() {
   const qc = useQueryClient();
   return useMutation({
@@ -292,7 +302,8 @@ export function useBulkProducts() {
       const { data } = await api.post<ProductBulkResult>('/admin/products/bulk', body);
       return data;
     },
-    onSuccess: () => {
+    onSuccess: (result, body) => {
+      if (body.action === 'delete') removeProductsFromAdminLists(qc, result.updated);
       qc.invalidateQueries({ queryKey: ['products'] });
       qc.invalidateQueries({ queryKey: ['admin', 'inventory'] });
       qc.invalidateQueries({ queryKey: ['admin', 'counts'] });
@@ -510,7 +521,8 @@ export function useDeleteProduct() {
     mutationFn: async (id: number) => {
       await api.delete(`/products/${id}`);
     },
-    onSuccess: () => {
+    onSuccess: (_data, id) => {
+      removeProductsFromAdminLists(qc, [id]);
       qc.invalidateQueries({ queryKey: ['products'] });
       qc.invalidateQueries({ queryKey: ['admin', 'inventory'] });
       qc.invalidateQueries({ queryKey: ['admin', 'counts'] });

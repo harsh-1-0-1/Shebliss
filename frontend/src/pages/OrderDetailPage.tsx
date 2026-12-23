@@ -4,6 +4,7 @@ import { useOrder } from '@/hooks/useOrders';
 import { useCurrencyStore } from '@/store/currencyStore';
 import Spinner from '@/components/ui/Spinner';
 import { formatSelectedOptions } from '@/lib/variantDisplay';
+import OptimizedImage from '@/components/common/OptimizedImage';
 
 const STATUS_STEPS = ['pending', 'confirmed', 'shipped', 'delivered'];
 const STATUS_STYLE: Record<string, { bg: string; text: string }> = {
@@ -107,7 +108,7 @@ export default function OrderDetailPage() {
           {order.items.map((item) => (
             <div key={item.id} className="flex items-center gap-4 px-5 py-4">
               {item.resolved_image_url && (
-                <img src={item.resolved_image_url} alt="" className="w-14 h-14 object-cover shrink-0" style={{ backgroundColor: '#F9F8F6' }} loading="lazy" />
+                <OptimizedImage widths={[400]} sizes="56px" src={item.resolved_image_url} alt="" className="w-14 h-14 object-cover shrink-0" style={{ backgroundColor: '#F9F8F6' }} loading="lazy" />
               )}
               <div className="flex-1 min-w-0">
                 <p className="text-[15px] font-medium text-[#1A1A1A] font-body">{item.product_name || 'Deleted product'}</p>

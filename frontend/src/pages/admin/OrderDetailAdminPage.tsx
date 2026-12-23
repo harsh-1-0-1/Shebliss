@@ -45,6 +45,7 @@ import {
   paymentLabel,
   shippingCharge,
 } from '@/components/admin/orderUi';
+import OptimizedImage from '@/components/common/OptimizedImage';
 
 const COURIERS = ['Delhivery', 'Blue Dart', 'DTDC', 'Ekart', 'Xpressbees', 'Shadowfax', 'India Post', 'Shiprocket'];
 
@@ -332,7 +333,7 @@ export default function OrderDetailAdminPage() {
                 const opts = item.selected_options ? formatSelectedOptions(item.selected_options, null) : '';
                 return (
                   <div key={item.id} className="flex gap-3 py-3 first:pt-0">
-                    <img src={item.resolved_image_url || PLACEHOLDER_IMAGE} alt="" className="w-12 h-12 rounded-lg object-cover border bg-gray-50 shrink-0" />
+                    <OptimizedImage widths={[400]} sizes="48px" src={item.resolved_image_url || PLACEHOLDER_IMAGE} alt="" className="w-12 h-12 rounded-lg object-cover border bg-gray-50 shrink-0" />
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-gray-900">{item.product_name || 'Deleted product'}</p>
                       {opts && <p className="text-[11px] text-gray-500">{opts}</p>}

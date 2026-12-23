@@ -7,6 +7,7 @@ import type { Testimonial } from '@/types';
 import Spinner from '@/components/ui/Spinner';
 import ErrorBoundary from '@/components/ui/ErrorBoundary';
 import { getApiErrorDetail } from '@/lib/apiError';
+import OptimizedImage from '@/components/common/OptimizedImage';
 
 function TestimonialForm({
   testimonialId,
@@ -333,7 +334,7 @@ export default function TestimonialsAdminPage() {
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-2">
                             {t.avatar_url && (
-                              <img
+                              <OptimizedImage widths={[400]} sizes="32px"
                                 src={t.avatar_url}
                                 alt=""
                                 className="w-8 h-8 rounded-full object-cover bg-gray-100"

@@ -5,6 +5,7 @@ import { useBlogPosts } from '@/hooks/useBlog';
 import { useCreateBlogPost, useUpdateBlogPost, useDeleteBlogPost } from '@/hooks/useAdmin';
 import type { BlogPost } from '@/types';
 import { getApiErrorDetail } from '@/lib/apiError';
+import OptimizedImage from '@/components/common/OptimizedImage';
 
 const CATEGORIES = [
   { value: 'NEWS', label: '📰 News & Announcements' },
@@ -189,7 +190,7 @@ export default function BlogAdminPage() {
                     <td className="px-5 py-3">
                       <div className="flex items-center gap-3">
                         {post.cover_image_url ? (
-                          <img src={post.cover_image_url} alt="" className="w-10 h-10 rounded-lg object-cover bg-gray-100 border shrink-0" />
+                          <OptimizedImage widths={[400]} sizes="40px" src={post.cover_image_url} alt="" className="w-10 h-10 rounded-lg object-cover bg-gray-100 border shrink-0" />
                         ) : (
                           <div className="w-10 h-10 rounded-lg bg-gray-100 flex items-center justify-center text-gray-400 border shrink-0">
                             <ImageIcon size={16} />

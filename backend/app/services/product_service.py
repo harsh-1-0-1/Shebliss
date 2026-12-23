@@ -455,8 +455,7 @@ async def delete_products_permanently(db: AsyncSession, products: list[Product])
     await db.flush()
     for product in products:
         db.expunge(product)
-    for slug in slugs:
-        await _invalidate_product_cache(slug)
+    await invalidate_product_caches(slugs)
     return await media_service.unused_keys(db, image_keys)
 
 
@@ -469,5 +468,10 @@ async def set_product_active(db: AsyncSession, product: Product, is_active: bool
 
 
 async def _invalidate_product_cache(slug: str) -> None:
-    await cache_delete(f"product:{slug}")
+    await invalidate_product_caches([slug])
+
+
+async def invalidate_product_caches(slugs: list[str]) -> None:
+    for slug in set(slugs):
+        await cache_delete(f"product:{slug}")
     await cache_delete_pattern("products:*")

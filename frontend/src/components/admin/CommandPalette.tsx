@@ -6,6 +6,7 @@ import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
 import { PLACEHOLDER_IMAGE } from '@/lib/branding';
 import { shortcutsForUser } from './adminNav';
 import { useAuthStore } from '@/store/authStore';
+import OptimizedImage from '@/components/common/OptimizedImage';
 
 interface ResultItem {
   key: string;
@@ -140,7 +141,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
                   className={`w-full flex items-center gap-3 px-4 py-2 text-left transition ${i === activeIndex ? 'bg-primary/10' : ''}`}
                 >
                   {item.icon === 'product' ? (
-                    <img src={item.image || PLACEHOLDER_IMAGE} alt="" className="w-7 h-7 rounded object-cover border bg-gray-50 shrink-0" />
+                    <OptimizedImage widths={[400]} sizes="28px" src={item.image || PLACEHOLDER_IMAGE} alt="" className="w-7 h-7 rounded object-cover border bg-gray-50 shrink-0" />
                   ) : (
                     <span className="w-7 h-7 rounded bg-gray-100 flex items-center justify-center shrink-0">
                       <Icon size={14} className="text-gray-500" />

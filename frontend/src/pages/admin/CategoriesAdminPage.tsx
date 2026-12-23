@@ -24,6 +24,7 @@ import api from '@/lib/api';
 import { useQueryClient } from '@tanstack/react-query';
 import { getApiErrorDetail } from '@/lib/apiError';
 import type { Category } from '@/types';
+import OptimizedImage from '@/components/common/OptimizedImage';
 
 interface CategoryNodeProps {
   cat: Category;
@@ -105,7 +106,7 @@ function CategoryNode({ cat, onDelete, onRename, onToggleActive, onMove, onEditI
         </button>
 
         {cat.image_url ? (
-          <img
+          <OptimizedImage widths={[400]} sizes="28px"
             src={cat.image_url}
             alt=""
             className="w-7 h-7 rounded object-cover border bg-gray-50 shrink-0"

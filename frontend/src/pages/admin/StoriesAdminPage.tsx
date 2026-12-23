@@ -7,6 +7,7 @@ import type { Story, ProductListResponse } from '@/types';
 import Spinner from '@/components/ui/Spinner';
 import ErrorBoundary from '@/components/ui/ErrorBoundary';
 import { getApiErrorDetail } from '@/lib/apiError';
+import OptimizedImage from '@/components/common/OptimizedImage';
 
 // ── StoryForm defined first to avoid no-use-before-define ─────────────────
 
@@ -300,7 +301,7 @@ export default function StoriesAdminPage() {
                         <td className="px-6 py-4">
                           <div className="flex gap-2 items-center">
                             {story.thumbnail ? (
-                              <img
+                              <OptimizedImage widths={[400]} sizes="40px"
                                 src={story.thumbnail}
                                 alt=""
                                 className="w-10 h-10 object-cover rounded bg-gray-100"
