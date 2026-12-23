@@ -7,8 +7,18 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import CartItem, Category, OrderItem, Product, ProductReview, Story
+from app.db.models import (
+    CartItem,
+    Category,
+    HomeSectionProduct,
+    OrderItem,
+    Product,
+    ProductReview,
+    Story,
+    product_categories,
+)
 from app.schemas.product import ProductCreate, ProductUpdate
+from app.services import media_service
 from app.utils.redis import cache_delete, cache_delete_pattern
 
 # Maximum number of times to retry a slug-collision IntegrityError before giving up.
@@ -189,8 +199,10 @@ async def list_products(
                 ),
             )
         )
-        query = query.where(Product.category_id.in_(cat_ids))
-        count_q = count_q.where(Product.category_id.in_(cat_ids))
+        linked = select(product_categories.c.product_id).where(product_categories.c.category_id.in_(cat_ids))
+        cat_filter = or_(Product.category_id.in_(cat_ids), Product.id.in_(linked))
+        query = query.where(cat_filter)
+        count_q = count_q.where(cat_filter)
 
     if search:
         pattern = f"%{search}%"
@@ -302,12 +314,30 @@ def _is_slug_violation(exc: IntegrityError) -> bool:
     )
 
 
+async def resolve_additional_categories(
+    db: AsyncSession, category_ids: list[int], primary_id: int | None
+) -> list[Category]:
+    wanted = list(dict.fromkeys(cid for cid in category_ids if cid != primary_id))
+    if not wanted:
+        return []
+    found = {c.id: c for c in (await db.execute(select(Category).where(Category.id.in_(wanted)))).scalars()}
+    missing = [cid for cid in wanted if cid not in found]
+    if missing:
+        raise ValueError("Unknown category id(s): " + ", ".join(str(cid) for cid in missing))
+    return [found[cid] for cid in wanted]
+
+
 async def create_product(
     db: AsyncSession, payload: ProductCreate, image_urls: list[str] | None = None,
     *, skip_cache_invalidation: bool = False,
 ) -> Product:
     base_slug = _slugify(payload.name)
     data = payload.model_dump()
+    data["shipping_info"] = data.get("shipping_info") or None
+    data["more_info"] = data.get("more_info") or None
+    data["additional_categories"] = await resolve_additional_categories(
+        db, data.pop("additional_category_ids", []), data.get("category_id")
+    )
     if data.get("variants"):
         data["variants"] = _clean_and_validate_variants(data["variants"])
 
@@ -341,6 +371,18 @@ async def update_product(
 ) -> Product:
     old_slug = product.slug
     data = payload.model_dump(exclude_unset=True)
+    extra_ids = data.pop("additional_category_ids", None)
+    primary_id = data.get("category_id") or product.category_id
+    if extra_ids is None and data.get("category_id"):
+        extra_ids = product.additional_category_ids
+    if extra_ids is not None:
+        data["additional_categories"] = await resolve_additional_categories(db, extra_ids, primary_id)
+    for tips_field in ("care_tips", "styling_tips"):
+        if tips_field in data and data[tips_field] is None:
+            data.pop(tips_field)
+    for info_field in ("shipping_info", "more_info"):
+        if info_field in data:
+            data[info_field] = data[info_field] or None
     if "name" in data and data["name"]:
         # Only regenerate the slug if the name actually changed
         new_slug_base = _slugify(data["name"])
@@ -392,26 +434,21 @@ async def update_product(
     return product
 
 
-class ProductHasOrdersError(Exception):
-    pass
-
-
-async def product_ids_with_orders(db: AsyncSession, product_ids: list[int]) -> set[int]:
-    if not product_ids:
-        return set()
-    rows = await db.execute(select(OrderItem.product_id).where(OrderItem.product_id.in_(product_ids)).distinct())
-    return set(rows.scalars().all())
-
-
 async def delete_products_permanently(db: AsyncSession, products: list[Product]) -> list[str]:
     if not products:
         return []
     ids = [p.id for p in products]
-    if await product_ids_with_orders(db, ids):
-        raise ProductHasOrdersError("This product is in past orders, so it can't be deleted. Hide it instead.")
-    image_keys = [key for p in products for key in (p.images or []) if key]
+    image_keys: set[str] = set()
+    for product in products:
+        image_keys |= media_service.product_image_keys(product)
     slugs = [p.slug for p in products]
+    await db.execute(
+        update(OrderItem).where(OrderItem.product_id.in_(ids)).values(product_id=None)
+        .execution_options(synchronize_session=False)
+    )
     await db.execute(delete(CartItem).where(CartItem.product_id.in_(ids)))
+    await db.execute(delete(product_categories).where(product_categories.c.product_id.in_(ids)))
+    await db.execute(delete(HomeSectionProduct).where(HomeSectionProduct.product_id.in_(ids)))
     await db.execute(delete(ProductReview).where(ProductReview.product_id.in_(ids)))
     await db.execute(update(Story).where(Story.linked_product_id.in_(ids)).values(linked_product_id=None))
     await db.execute(delete(Product).where(Product.id.in_(ids)).execution_options(synchronize_session=False))
@@ -420,7 +457,7 @@ async def delete_products_permanently(db: AsyncSession, products: list[Product])
         db.expunge(product)
     for slug in slugs:
         await _invalidate_product_cache(slug)
-    return image_keys
+    return await media_service.unused_keys(db, image_keys)
 
 
 async def set_product_active(db: AsyncSession, product: Product, is_active: bool) -> Product:

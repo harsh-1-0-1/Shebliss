@@ -43,7 +43,7 @@ export interface AdminDashboard {
   previous_to: string;
   metrics: Record<'revenue' | 'orders' | 'average_order_value' | 'items_sold' | 'new_customers', DashboardMetric>;
   series: { date: string; revenue: number; orders: number }[];
-  top_products: { id: number; name: string; image: string | null; quantity: number; revenue: number }[];
+  top_products: { id: number | null; name: string; image: string | null; quantity: number; revenue: number }[];
 }
 
 export function useAdminDashboard(params: DashboardParams) {
@@ -67,6 +67,7 @@ export interface AdminOrderFilters {
   payment_method?: string;
   date_from?: string;
   date_to?: string;
+  archived?: boolean;
 }
 
 function cleanParams(filters: object): Record<string, string | number> {
@@ -150,6 +151,13 @@ export function useMarkOrderPaid() {
 export function useRefundOrder() {
   return useOrderAction(async ({ id, ...body }: { id: number; amount: number; reason?: string }) => {
     const { data } = await api.post<AdminOrder>(`/admin/orders/${id}/refund`, body);
+    return data;
+  });
+}
+
+export function useSetOrderArchived() {
+  return useOrderAction(async ({ id, archived }: { id: number; archived: boolean }) => {
+    const { data } = await api.post<AdminOrder>(`/admin/orders/${id}/${archived ? 'archive' : 'unarchive'}`);
     return data;
   });
 }

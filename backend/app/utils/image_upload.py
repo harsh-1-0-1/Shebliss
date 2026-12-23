@@ -14,6 +14,7 @@ from app.utils.image_processing import (
     PRODUCT_BASE_QUALITY,
     PRODUCT_MAX_BASE_WIDTH,
     VARIANT_WIDTHS,
+    ProcessedImage,
     process_image_upload,
 )
 
@@ -207,11 +208,7 @@ def _delete_from_s3_sync(key: str) -> None:
     client.delete_object(Bucket=settings.AWS_S3_BUCKET, Key=key)
 
 
-async def upload_image_file(
-    file: UploadFile,
-    folder: str,
-    entity_id: str | int | None = None,
-) -> str:
+def _check_storage() -> bool:
     is_prod = settings.ENVIRONMENT.lower() == "production"
     s3_enabled = _s3_enabled()
     if is_prod and not s3_enabled:
@@ -222,6 +219,46 @@ async def upload_image_file(
         raise ImageStorageUnavailableError(
             "CDN_BASE_URL must be set when S3/R2 storage is configured"
         )
+    return s3_enabled
+
+
+async def store_processed_image(
+    processed: ProcessedImage,
+    folder: str,
+    entity_id: str | int | None,
+    filename: str,
+) -> str:
+    """Store an image already run through process_image_upload (WebP + variants)."""
+    s3_enabled = _check_storage()
+    key = generate_image_key(folder, entity_id, filename, ext_override=".webp")
+    if s3_enabled:
+        objects = [(key, processed.base_bytes)] + [
+            (get_variant_key(key, width), variant_bytes)
+            for width, variant_bytes in processed.variants.items()
+        ]
+        await asyncio.gather(*(
+            run_in_threadpool(_upload_to_s3_sync, body, obj_key, "image/webp", CACHE_CONTROL_IMMUTABLE)
+            for obj_key, body in objects
+        ))
+        logger.info("Image uploaded to S3 (WebP + {} variants): {}", len(processed.variants), key)
+    else:
+        base_path = STATIC_ROOT / key
+        base_path.parent.mkdir(parents=True, exist_ok=True)
+        await run_in_threadpool(base_path.write_bytes, processed.base_bytes)
+        for width, variant_bytes in processed.variants.items():
+            v_key = get_variant_key(key, width)
+            v_path = STATIC_ROOT / v_key
+            await run_in_threadpool(v_path.write_bytes, variant_bytes)
+        logger.info("Image saved locally (WebP + {} variants): {}", len(processed.variants), key)
+    return key
+
+
+async def upload_image_file(
+    file: UploadFile,
+    folder: str,
+    entity_id: str | int | None = None,
+) -> str:
+    s3_enabled = _check_storage()
 
     contents = await file.read()
 
@@ -237,27 +274,7 @@ async def upload_image_file(
         else:
             processed = await run_in_threadpool(process_image_upload, contents)
         if processed is not None:
-            key = generate_image_key(folder, entity_id, file.filename or "", ext_override=".webp")
-            if s3_enabled:
-                objects = [(key, processed.base_bytes)] + [
-                    (get_variant_key(key, width), variant_bytes)
-                    for width, variant_bytes in processed.variants.items()
-                ]
-                await asyncio.gather(*(
-                    run_in_threadpool(_upload_to_s3_sync, body, obj_key, "image/webp", CACHE_CONTROL_IMMUTABLE)
-                    for obj_key, body in objects
-                ))
-                logger.info("Image uploaded to S3 (WebP + {} variants): {}", len(processed.variants), key)
-            else:
-                base_path = STATIC_ROOT / key
-                base_path.parent.mkdir(parents=True, exist_ok=True)
-                await run_in_threadpool(base_path.write_bytes, processed.base_bytes)
-                for width, variant_bytes in processed.variants.items():
-                    v_key = get_variant_key(key, width)
-                    v_path = STATIC_ROOT / v_key
-                    await run_in_threadpool(v_path.write_bytes, variant_bytes)
-                logger.info("Image saved locally (WebP + {} variants): {}", len(processed.variants), key)
-            return key
+            return await store_processed_image(processed, folder, entity_id, file.filename or "")
         # Pillow couldn't open it — fall through to store original bytes as-is.
 
     # Store as-is (video, or image Pillow couldn't process)

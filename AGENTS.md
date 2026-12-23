@@ -36,7 +36,7 @@ alembic/                      Migrations
 app/
   api/v1/router.py            Wires ALL routers under /api/v1
   api/v1/*.py                 One file per domain: auth, products, cart, orders, payments, admin,
-                              coupons, banners, blog, categories, color_families, addresses, reviews,
+                              coupons, banners, home_sections, blog, categories, color_families, addresses, reviews,
                               stories, testimonials, corporate_inquiries, damage_claims, settings, health
   api/middleware.py           CloudFront gate middleware
   core/config.py              Pydantic Settings (loads backend/.env.dev then backend/.env)
@@ -57,7 +57,10 @@ static/                       Local file storage fallback
 ### Backend key facts
 - API prefix `/api/v1`. Docs at `/docs`.
 - All timestamps UTC (`_utcnow()` in models).
-- Product `variants`, `images`, `tags`, `faqs` are **JSON** columns.
+- Product `variants`, `images`, `tags`, `faqs`, `care_tips`, `styling_tips` are **JSON** columns.
+- A product has one primary `category_id` plus extra categories in the `product_categories`
+  join table; category filtering matches either. Homepage sections live in `home_sections` +
+  `home_section_products`. `delete_products_permanently` must clear every table pointing at products.
 - **Variant combo key** = option IDs joined by `__` in variant order (e.g. `a1__b2`).
   Shared by backend `variant_pricing.py` and frontend `lib/variants.ts`. Keep them in sync.
 - `stock_map` is dense: combo_key -> stock. Missing key raises `StockMapMissingError`

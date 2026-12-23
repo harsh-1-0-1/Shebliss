@@ -20,6 +20,7 @@ const TABS: { key: string; label: string }[] = [
   { key: 'shipped', label: 'Shipped' },
   { key: 'delivered', label: 'Delivered' },
   { key: 'cancelled', label: 'Cancelled' },
+  { key: 'archived', label: 'Archived' },
 ];
 
 const PAYMENT_FILTERS: { value: string; label: string; filters: Partial<AdminOrderFilters> }[] = [
@@ -43,8 +44,10 @@ export default function OrdersAdminPage() {
   const [page, setPage] = useState(1);
   const [exporting, setExporting] = useState(false);
 
+  const archived = status === 'archived';
   const filters: AdminOrderFilters = {
-    status: status || undefined,
+    status: archived ? undefined : status || undefined,
+    archived: archived || undefined,
     search: search.trim() || undefined,
     date_from: dateFrom || undefined,
     date_to: dateTo || undefined,

@@ -368,12 +368,12 @@ async def test_import_with_zip_rehosts_images(client: AsyncClient, admin_token: 
     zip_bytes = _zip_with({"images/BlueFront.png": _png_bytes()})
     uploaded: list[tuple[str, str | int | None]] = []
 
-    async def fake_upload(file, folder: str, entity_id=None):
-        uploaded.append((file.filename, entity_id))
+    async def fake_upload(processed, folder: str, entity_id, filename: str):
+        uploaded.append((filename, entity_id))
         assert folder == "products"
         return f"store/products/{entity_id}/bluefront.png"
 
-    monkeypatch.setattr("app.services.bulk_import_service.upload_image_file", fake_upload)
+    monkeypatch.setattr("app.services.bulk_import_service.store_processed_image", fake_upload)
 
     csv_bytes = _csv("Zip Jhumka,Earrings,100,,,,,,bluefront.png\n")
     resp = await _post(client, admin_token, IMPORT_URL, csv_bytes, zip_bytes)
@@ -393,11 +393,11 @@ async def test_import_bad_image_fails_row_before_any_db_write(
     zip_bytes = _zip_with({"broken.png": b"definitely not a png"})
     uploads: list[str] = []
 
-    async def fake_upload(file, folder: str, entity_id=None):
-        uploads.append(file.filename or "")
+    async def fake_upload(processed, folder: str, entity_id, filename: str):
+        uploads.append(filename)
         return f"store/products/{entity_id}/x.png"
 
-    monkeypatch.setattr("app.services.bulk_import_service.upload_image_file", fake_upload)
+    monkeypatch.setattr("app.services.bulk_import_service.store_processed_image", fake_upload)
 
     csv_bytes = _csv("Corrupt Jhumka,Earrings,100,,,,,,broken.png\n")
     resp = await _post(client, admin_token, IMPORT_URL, csv_bytes, zip_bytes)
@@ -441,11 +441,11 @@ async def test_xlsx_import_rehosts_embedded_images(client: AsyncClient, admin_to
     await _seed_category(client, admin_token, "Earrings")
     uploaded: list[str] = []
 
-    async def fake_upload(file, folder: str, entity_id=None):
-        uploaded.append(file.filename or "")
-        return f"store/products/{entity_id}/{file.filename}"
+    async def fake_upload(processed, folder: str, entity_id, filename: str):
+        uploaded.append(filename)
+        return f"store/products/{entity_id}/{filename}"
 
-    monkeypatch.setattr("app.services.bulk_import_service.upload_image_file", fake_upload)
+    monkeypatch.setattr("app.services.bulk_import_service.store_processed_image", fake_upload)
 
     xlsx = _xlsx_bytes(
         [["Xlsx Jhumka", "Earrings", 150, None, None, 3, "", "", "", "", "", "", "", ""]],
@@ -454,7 +454,7 @@ async def test_xlsx_import_rehosts_embedded_images(client: AsyncClient, admin_to
     resp = await _post_xlsx(client, admin_token, IMPORT_URL, xlsx)
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"created": 1, "updated": 0, "errors": [], "warnings": [], "total": 1, "next_row": 1}
-    assert uploaded == ["xlsx-jhumka-1.png", "xlsx-jhumka-2.png"]
+    assert uploaded == ["xlsx-jhumka-1", "xlsx-jhumka-2"]
 
     listing = await client.get("/api/v1/products")
     assert len(listing.json()["items"][0]["images"]) == 2

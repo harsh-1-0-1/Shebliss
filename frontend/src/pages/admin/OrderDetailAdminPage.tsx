@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
 import {
+  Archive,
+  ArchiveRestore,
   ArrowLeft,
   Banknote,
   ExternalLink,
@@ -24,6 +26,7 @@ import {
   useFulfilOrder,
   useMarkOrderPaid,
   useRefundOrder,
+  useSetOrderArchived,
   useUpdateOrderStatus,
 } from '@/hooks/useAdmin';
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
@@ -212,6 +215,7 @@ export default function OrderDetailAdminPage() {
   const { data: order, isLoading, isError } = useAdminOrder(orderId);
   const updateStatus = useUpdateOrderStatus();
   const markPaid = useMarkOrderPaid();
+  const setArchived = useSetOrderArchived();
   const isAdmin = useAuthStore((st) => !!st.user?.is_admin);
   const [modal, setModal] = useState<'fulfil' | 'refund' | null>(null);
 
@@ -246,6 +250,18 @@ export default function OrderDetailAdminPage() {
     }
   }
 
+  async function toggleArchive() {
+    if (!order) return;
+    const archive = !order.archived_at;
+    if (archive && !confirm('Archive this order? It moves to the Archived tab. The customer still sees it in their orders.')) return;
+    try {
+      await setArchived.mutateAsync({ id: order.id, archived: archive });
+      toast.success(archive ? 'Order archived' : 'Order restored');
+    } catch (err) {
+      toast.error(getApiErrorDetail(err, 'Could not update the order'));
+    }
+  }
+
   const cancelled = order.status === 'cancelled';
   const canFulfil = !cancelled && order.status !== 'delivered' && (order.payment_method === 'cod' || order.payment_status === 'paid');
   const canRefund = isAdmin && order.payment_method === 'razorpay' && !!order.payment_id && ['paid', 'partially_refunded'].includes(order.payment_status);
@@ -253,7 +269,7 @@ export default function OrderDetailAdminPage() {
   const subtotal = orderSubtotal(order);
   const shipping = shippingCharge(order);
   const itemCount = order.items.reduce((n, i) => n + i.quantity, 0);
-  const busy = updateStatus.isPending || markPaid.isPending;
+  const busy = updateStatus.isPending || markPaid.isPending || setArchived.isPending;
 
   return (
     <div className="space-y-4 max-w-6xl">
@@ -265,6 +281,9 @@ export default function OrderDetailAdminPage() {
               <h1 className="text-xl font-bold text-gray-900">Order #{order.id}</h1>
               <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border capitalize ${paymentBadgeClass(order)}`}>{paymentLabel(order)}</span>
               <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border capitalize ${ORDER_STATUS_COLORS[order.status] ?? 'bg-gray-100'}`}>{order.status}</span>
+              {order.archived_at && (
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full border bg-gray-100 text-gray-600">Archived</span>
+              )}
             </div>
             <p className="text-xs text-gray-500 mt-0.5">{formatDateTime(order.created_at)}</p>
           </div>
@@ -290,6 +309,15 @@ export default function OrderDetailAdminPage() {
               Cancel order
             </button>
           )}
+          {isAdmin && (
+            <button
+              disabled={busy}
+              onClick={toggleArchive}
+              className="px-3 py-2 border bg-white rounded-lg text-xs font-semibold flex items-center gap-1.5 hover:bg-gray-50 disabled:opacity-50"
+            >
+              {order.archived_at ? <><ArchiveRestore size={14} /> Unarchive</> : <><Archive size={14} /> Archive</>}
+            </button>
+          )}
         </div>
       </div>
 
@@ -306,7 +334,7 @@ export default function OrderDetailAdminPage() {
                   <div key={item.id} className="flex gap-3 py-3 first:pt-0">
                     <img src={item.resolved_image_url || PLACEHOLDER_IMAGE} alt="" className="w-12 h-12 rounded-lg object-cover border bg-gray-50 shrink-0" />
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-gray-900">{item.product_name ?? `Product #${item.product_id}`}</p>
+                      <p className="text-sm font-medium text-gray-900">{item.product_name || 'Deleted product'}</p>
                       {opts && <p className="text-[11px] text-gray-500">{opts}</p>}
                     </div>
                     <div className="text-right text-sm shrink-0">

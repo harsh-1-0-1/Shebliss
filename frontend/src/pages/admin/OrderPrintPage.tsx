@@ -104,7 +104,7 @@ export default function OrderPrintPage() {
               return (
                 <tr key={item.id} className="border-b align-top">
                   <td className="py-2.5">
-                    {item.product_name ?? `Product #${item.product_id}`}
+                    {item.product_name || 'Deleted product'}
                     {opts && <span className="block text-[11px] text-gray-500">{opts}</span>}
                   </td>
                   {gst && <td className="py-2.5 text-xs">{hsnByItem.get(item.id)?.hsn ?? '—'}</td>}

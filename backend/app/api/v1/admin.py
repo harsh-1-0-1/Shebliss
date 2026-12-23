@@ -137,8 +137,10 @@ def _order_filters(
     payment_method: str | None = Query(None),
     date_from: date | None = Query(None),
     date_to: date | None = Query(None),
+    archived: bool = Query(False),
 ) -> dict:
     return {
+        "archived": archived,
         "status": status,
         "search": search,
         "payment_status": payment_status,
@@ -284,6 +286,24 @@ async def refund_order(
     db: AsyncSession = Depends(get_db),
 ):
     return await _run_action(admin_order_service.refund(db, order_id, body.amount, body.reason, _actor(admin)))
+
+
+@router.post("/orders/{order_id}/archive", response_model=AdminOrderResponse)
+async def archive_order(
+    order_id: int,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    return await _run_action(admin_order_service.set_archived(db, order_id, True, _actor(admin)))
+
+
+@router.post("/orders/{order_id}/unarchive", response_model=AdminOrderResponse)
+async def unarchive_order(
+    order_id: int,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    return await _run_action(admin_order_service.set_archived(db, order_id, False, _actor(admin)))
 
 
 @router.post("/orders/{order_id}/notes", response_model=AdminOrderResponse)

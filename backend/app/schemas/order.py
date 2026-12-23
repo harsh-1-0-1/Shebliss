@@ -37,7 +37,8 @@ class RazorpayOrderData(BaseModel):
 
 class OrderItemResponse(BaseModel):
     id: int
-    product_id: int
+    product_id: int | None = None
+    product_slug: str | None = None
     quantity: int
     unit_price: float
     selected_options: dict[str, Any] | list[str] | None = None
@@ -46,9 +47,13 @@ class OrderItemResponse(BaseModel):
 
     model_config = {"from_attributes": True}
 
+    snapshot_name: str | None = Field(default=None, validation_alias="product_name", exclude=True)
+
     @computed_field
     @property
     def product_name(self) -> str | None:
+        if self.snapshot_name:
+            return self.snapshot_name
         return self.product.name if getattr(self, "product", None) else None
 
     @field_serializer("resolved_image_url")
@@ -101,6 +106,7 @@ class OrderResponse(BaseModel):
     discount_lines: list[dict] | None = None
     shipping_amount: float = 0
     reminder_sent_at: datetime | None = None
+    archived_at: datetime | None = None
     user: OrderUserResponse | None = None
     address: OrderAddressResponse | None = None
     items: list[OrderItemResponse] = []

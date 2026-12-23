@@ -18,6 +18,7 @@ import ProductReviews, { ProductRatingInline } from '@/components/product/Produc
 import ProductSpecification from '@/components/product/ProductSpecification';
 import CustomerPhotos from '@/components/product/CustomerPhotos';
 import ProductFaq from '@/components/product/ProductFaq';
+import ProductTips from '@/components/product/ProductTips';
 import { useBanners } from '@/hooks/useBanners';
 import { PLACEHOLDER_IMAGE, STORE_LEGAL } from '@/lib/branding';
 import Spinner from '@/components/ui/Spinner';
@@ -887,6 +888,13 @@ export default function ProductDetailPage() {
         {renderInlineBannerItem(productSpecBanner)}
 
         <ProductSpecification specs={productSpecs} />
+
+        <ProductTips
+          careTips={product.care_tips}
+          stylingTips={product.styling_tips}
+          shippingInfo={product.shipping_info}
+          moreInfo={product.more_info}
+        />
 
         <StoriesCarousel stories={stories.filter((s) => !s.is_placeholder)} />
 

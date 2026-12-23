@@ -171,7 +171,7 @@ export default function DashboardAnalytics() {
               {data.top_products.length ? (
                 <ul className="space-y-2.5">
                   {data.top_products.map((p) => (
-                    <li key={p.id} className="flex items-center gap-2.5">
+                    <li key={`${p.id ?? 'deleted'}-${p.name}`} className="flex items-center gap-2.5">
                       {p.image ? (
                         <img src={p.image} alt="" className="w-9 h-9 rounded-lg object-cover border" />
                       ) : (

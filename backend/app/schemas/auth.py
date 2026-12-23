@@ -33,3 +33,8 @@ class GuestRequest(BaseModel):
     full_name: str = Field(min_length=1, max_length=255)
     phone: str | None = None
 
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str | None = None
+    new_password: str = Field(min_length=8, max_length=128)

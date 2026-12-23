@@ -27,6 +27,7 @@ import CorporateGiftingPage from '@/pages/CorporateGiftingPage';
 import DamageReplacementPage from '@/pages/DamageReplacementPage';
 import MyDamageClaimsPage from '@/pages/MyDamageClaimsPage';
 import FaqPage from '@/pages/FaqPage';
+import ChangePasswordPage from '@/pages/ChangePasswordPage';
 
 import AdminLayout from '@/components/admin/AdminLayout';
 import DashboardPage from '@/pages/admin/DashboardPage';
@@ -45,6 +46,7 @@ import PagesAdminPage from '@/pages/admin/PagesAdminPage';
 import MenusAdminPage from '@/pages/admin/MenusAdminPage';
 import MediaAdminPage from '@/pages/admin/MediaAdminPage';
 import BannersAdminPage from '@/pages/admin/BannersAdminPage';
+import HomeSectionsAdminPage from '@/pages/admin/HomeSectionsAdminPage';
 import BlogAdminPage from '@/pages/admin/BlogAdminPage';
 import StoriesAdminPage from '@/pages/admin/StoriesAdminPage';
 import TestimonialsAdminPage from '@/pages/admin/TestimonialsAdminPage';
@@ -134,6 +136,7 @@ export default function App() {
               <Route path="/damage-claims" element={<MyDamageClaimsPage />} />
               <Route path="/faqs" element={<FaqPage />} />
               <Route path="/wishlist" element={<WishlistPage />} />
+              <Route path="/account/password" element={<ChangePasswordPage />} />
               <Route path="*" element={<NotFoundPage />} />
             </Route>
             <Route element={<Layout />}>
@@ -149,6 +152,7 @@ export default function App() {
                 <Route path="users" element={<UsersAdminPage />} />
                 <Route path="customers/:id" element={<CustomerDetailAdminPage />} />
                 <Route path="banners" element={<BannersAdminPage />} />
+                <Route path="home-sections" element={<HomeSectionsAdminPage />} />
                 <Route path="stories" element={<StoriesAdminPage />} />
                 <Route path="testimonials" element={<TestimonialsAdminPage />} />
                 <Route path="blog" element={<BlogAdminPage />} />

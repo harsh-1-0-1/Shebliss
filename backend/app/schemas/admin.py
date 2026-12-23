@@ -29,7 +29,7 @@ class DashboardDay(BaseModel):
 
 
 class DashboardTopProduct(BaseModel):
-    id: int
+    id: int | None
     name: str
     image: str | None
     quantity: int

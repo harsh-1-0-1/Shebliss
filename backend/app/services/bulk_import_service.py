@@ -30,18 +30,21 @@ from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
 import httpx
-from fastapi import UploadFile
 from loguru import logger
 from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.datastructures import Headers
 
 from app.db.models import Category, Product
 from app.schemas.product import ProductCreate, ProductUpdate
 from app.services import product_service
-from app.utils.image_processing import process_image_upload
-from app.utils.image_upload import delete_image_file, upload_image_file
+from app.utils.image_processing import (
+    PRODUCT_BASE_QUALITY,
+    PRODUCT_MAX_BASE_WIDTH,
+    ProcessedImage,
+    process_image_upload,
+)
+from app.utils.image_upload import delete_image_file, store_processed_image
 from app.utils.redis import cache_delete, cache_delete_pattern
 
 MAX_CSV_BYTES = 2 * 1024 * 1024
@@ -82,8 +85,6 @@ TEMPLATE_HEADERS = (
 _PICTURE_RE = re.compile(r"^(?:picture|image)[ _]?(\d+)$")
 
 ALLOWED_IMAGE_FORMATS = {"JPEG", "PNG", "WEBP"}
-_FORMAT_CTYPE = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
-_CTYPE_EXT = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 _EXT_CTYPE = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
 
 TEMPLATE_XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -562,12 +563,8 @@ async def validate_rows(
                 raise RowError(f"Duplicate product name: '{data.name}'")
             seen.add(normalized)
             if embedded:
-                await asyncio.gather(
-                    *(
-                        asyncio.to_thread(_validate_image_bytes, blob, f"{name or 'image'}-{i}")
-                        for i, blob in enumerate(embedded, start=1)
-                    )
-                )
+                for i, blob in enumerate(embedded, start=1):
+                    await asyncio.to_thread(_process_image_bytes, blob, f"{name or 'image'}-{i}")
             if data.category_note:
                 warnings.append(_fallback_warning(index, data.category_note))
             if data.cost_price is not None and data.cost_price >= data.price:
@@ -650,11 +647,11 @@ def _read_zip_entry(zf: zipfile.ZipFile, ref: str, name_map: dict[str, str]) -> 
     return zf.read(entry)
 
 
-def _validate_image_bytes(data: bytes, filename: str) -> str:
-    """Pillow-validate bytes and return the detected image content type.
+def _process_image_bytes(data: bytes, filename: str) -> ProcessedImage:
+    """Pillow-validate bytes and convert them to the stored WebP + variants.
 
-    Runs in a thread (see _bytes_for_ref). Required because upload_image_file
-    stores unopenable image/* bytes as-is instead of rejecting them.
+    Runs in a thread. Each picture is decoded once, here, and the result is
+    what gets uploaded, so the import never holds a full-size photo twice.
     """
     try:
         with Image.open(io.BytesIO(data)) as img:
@@ -664,21 +661,27 @@ def _validate_image_bytes(data: bytes, filename: str) -> str:
             raise RowError(f"Image '{filename}' has too many pixels ({width}x{height})")
         if detected not in ALLOWED_IMAGE_FORMATS:
             raise RowError(f"Image '{filename}' must be a JPG, PNG, or WEBP file")
-        if process_image_upload(data) is None:
+        processed = process_image_upload(data, PRODUCT_MAX_BASE_WIDTH, PRODUCT_BASE_QUALITY)
+        if processed is None:
             raise RowError(f"Image '{filename}' could not be processed")
     except RowError:
         raise
     except Exception as exc:
         raise RowError(f"Image '{filename}' is not a valid image file") from exc
-    return _FORMAT_CTYPE[detected]
+    return processed
 
 
-def _as_upload(data: bytes, filename: str, content_type: str) -> UploadFile:
-    return UploadFile(file=io.BytesIO(data), filename=filename, headers=Headers({"content-type": content_type}))
+async def _process_one_at_a_time(items: list[tuple[bytes, str]]) -> list[tuple[ProcessedImage, str]]:
+    """Decoding a phone photo takes ~100MB, so pictures are processed sequentially
+    to keep the import inside a small API container's memory limit."""
+    results: list[tuple[ProcessedImage, str]] = []
+    for data, filename in items:
+        results.append((await asyncio.to_thread(_process_image_bytes, data, filename), filename))
+    return results
 
 
-async def _bytes_for_ref(ref: str, zf: zipfile.ZipFile | None, name_map: dict[str, str] | None) -> tuple[bytes, str, str]:
-    """Resolve one image reference to validated (data, content_type, filename)."""
+async def _bytes_for_ref(ref: str, zf: zipfile.ZipFile | None, name_map: dict[str, str] | None) -> tuple[bytes, str]:
+    """Resolve one image reference to its raw (data, filename)."""
     if ref.startswith(("http://", "https://")):
         data = await _fetch_stream(ref)
         filename = Path(urlparse(ref).path).name or "image"
@@ -687,25 +690,22 @@ async def _bytes_for_ref(ref: str, zf: zipfile.ZipFile | None, name_map: dict[st
             raise RowError(f"Image '{ref}' was not found in the uploaded ZIP")
         data = _read_zip_entry(zf, ref, name_map)
         filename = Path(ref).name
-
-    content_type = await asyncio.to_thread(_validate_image_bytes, data, filename)
-    stem = Path(filename).stem or "image"
-    return data, content_type, f"{stem}{_CTYPE_EXT[content_type]}"
+    return data, filename
 
 
 async def _fetch_and_validate_images(
     refs: list[str],
     zf: zipfile.ZipFile | None,
     name_map: dict[str, str] | None,
-) -> list[tuple[bytes, str, str]]:
-    """Download + validate a row's images concurrently. DB-free by design."""
+) -> list[tuple[ProcessedImage, str]]:
+    """Download a row's images concurrently, then process them. DB-free by design."""
     semaphore = asyncio.Semaphore(IMAGE_CONCURRENCY)
 
-    async def one(ref: str) -> tuple[bytes, str, str]:
+    async def one(ref: str) -> tuple[bytes, str]:
         async with semaphore:
             return await _bytes_for_ref(ref, zf, name_map)
 
-    return list(await asyncio.gather(*(one(ref) for ref in refs)))
+    return await _process_one_at_a_time(list(await asyncio.gather(*(one(ref) for ref in refs))))
 
 
 def _safe_stem(name: str) -> str:
@@ -713,16 +713,10 @@ def _safe_stem(name: str) -> str:
     return stem or "product"
 
 
-async def _validate_embedded(blobs: list[bytes], name: str) -> list[tuple[bytes, str, str]]:
-    """Pillow-validate a row's embedded pictures concurrently, in column order."""
+async def _validate_embedded(blobs: list[bytes], name: str) -> list[tuple[ProcessedImage, str]]:
+    """Process a row's embedded pictures in column order."""
     stem = _safe_stem(name)
-
-    async def one(index: int, blob: bytes) -> tuple[bytes, str, str]:
-        filename = f"{stem}-{index}"
-        content_type = await asyncio.to_thread(_validate_image_bytes, blob, filename)
-        return blob, content_type, f"{filename}{_CTYPE_EXT[content_type]}"
-
-    return list(await asyncio.gather(*(one(i, blob) for i, blob in enumerate(blobs, start=1))))
+    return await _process_one_at_a_time([(blob, f"{stem}-{i}") for i, blob in enumerate(blobs, start=1)])
 
 
 # ---------------------------------------------------------------------------
@@ -805,12 +799,8 @@ async def import_row(
         if imgs:
             results = await asyncio.gather(
                 *(
-                    upload_image_file(
-                        _as_upload(img_data, filename, content_type),
-                        folder="products",
-                        entity_id=product.id,
-                    )
-                    for img_data, content_type, filename in imgs
+                    store_processed_image(processed, "products", product.id, filename)
+                    for processed, filename in imgs
                 ),
                 return_exceptions=True,
             )

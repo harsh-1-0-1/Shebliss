@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from sqlalchemy import (
     JSON,
     Boolean,
+    Column,
     DateTime,
     Enum,
     Float,
@@ -11,9 +12,11 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Table,
     Text,
     UniqueConstraint,
     event,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -44,6 +47,15 @@ class User(Base):
     orders: Mapped[list["Order"]] = relationship(back_populates="user", cascade="all, delete-orphan")
     cart: Mapped["Cart | None"] = relationship(back_populates="user", uselist=False)
     reviews: Mapped[list["ProductReview"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+
+
+product_categories = Table(
+    "product_categories",
+    Base.metadata,
+    Column("product_id", Integer, ForeignKey("products.id", ondelete="CASCADE"), primary_key=True),
+    Column("category_id", Integer, ForeignKey("categories.id", ondelete="CASCADE"), primary_key=True),
+    Index("ix_product_categories_category_id", "category_id"),
+)
 
 
 class Category(Base):
@@ -85,9 +97,53 @@ class Product(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     variants: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     faqs: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    care_tips: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    styling_tips: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    shipping_info: Mapped[str | None] = mapped_column(Text, nullable=True)
+    more_info: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     category: Mapped["Category"] = relationship(back_populates="products")
+    additional_categories: Mapped[list["Category"]] = relationship(
+        secondary=product_categories, lazy="selectin", order_by="Category.id"
+    )
     reviews: Mapped[list["ProductReview"]] = relationship(back_populates="product", cascade="all, delete-orphan")
+
+    @property
+    def additional_category_ids(self) -> list[int]:
+        return [c.id for c in self.additional_categories]
+
+
+class HomeSection(Base):
+    __tablename__ = "home_sections"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    subtitle: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true(), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+    items: Mapped[list["HomeSectionProduct"]] = relationship(
+        back_populates="section",
+        cascade="all, delete-orphan",
+        order_by="HomeSectionProduct.position",
+        lazy="selectin",
+    )
+
+
+class HomeSectionProduct(Base):
+    __tablename__ = "home_section_products"
+
+    section_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("home_sections.id", ondelete="CASCADE"), primary_key=True
+    )
+    product_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("products.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+
+    section: Mapped["HomeSection"] = relationship(back_populates="items")
 
 
 class ReviewStatus(str, enum.Enum):
@@ -214,6 +270,7 @@ class Order(Base):
     tracking_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     shipped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
     user: Mapped["User"] = relationship(back_populates="orders")
@@ -243,14 +300,27 @@ class OrderItem(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     order_id: Mapped[int] = mapped_column(Integer, ForeignKey("orders.id"), nullable=False)
-    product_id: Mapped[int] = mapped_column(Integer, ForeignKey("products.id"), nullable=False)
+    product_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("products.id", ondelete="SET NULL"), nullable=True
+    )
+    product_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    product_slug: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    category_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     unit_price: Mapped[float] = mapped_column(Float, nullable=False)
     selected_options: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     resolved_image_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
 
     order: Mapped["Order"] = relationship(back_populates="items")
-    product: Mapped["Product"] = relationship()
+    product: Mapped["Product | None"] = relationship()
+
+    @property
+    def display_name(self) -> str:
+        if self.product_name:
+            return self.product_name
+        if self.product is not None:
+            return self.product.name
+        return f"Product #{self.product_id}" if self.product_id else "Deleted product"
 
 
 class Refund(Base):

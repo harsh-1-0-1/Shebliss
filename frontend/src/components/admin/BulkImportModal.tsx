@@ -53,6 +53,7 @@ export default function BulkImportModal({ onClose }: { onClose: () => void }) {
   const [report, setReport] = useState<ValidateReport | null>(null);
   const [result, setResult] = useState<ImportReport | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [resumeRow, setResumeRow] = useState(0);
 
   const csvInputRef = useRef<HTMLInputElement>(null);
   const zipInputRef = useRef<HTMLInputElement>(null);
@@ -71,6 +72,7 @@ export default function BulkImportModal({ onClose }: { onClose: () => void }) {
     setReport(null);
     setResult(null);
     setError(null);
+    setResumeRow(0);
     setCsvFile(null);
     setZipFile(null);
   }
@@ -107,12 +109,12 @@ export default function BulkImportModal({ onClose }: { onClose: () => void }) {
     }
   }
 
-  async function handleImport() {
+  async function handleImport(startRow = 0) {
     setError(null);
     setBusy('import');
-    const data: ImportReport = { created: 0, updated: 0, errors: [], warnings: [], total: 0, next_row: 0 };
+    const data: ImportReport = { created: 0, updated: 0, errors: [], warnings: [], total: 0, next_row: startRow };
     try {
-      let start = 0;
+      let start = startRow;
       do {
         const form = buildForm();
         form.append('row_start', String(start));
@@ -127,6 +129,7 @@ export default function BulkImportModal({ onClose }: { onClose: () => void }) {
         start = batch.next_row;
         setProgress({ done: start, total: batch.total });
       } while (start < data.total);
+      setResumeRow(0);
       setResult(data);
       setPhase('done');
       qc.invalidateQueries({ queryKey: ['products'] });
@@ -137,9 +140,10 @@ export default function BulkImportModal({ onClose }: { onClose: () => void }) {
       }
     } catch (err) {
       const detail = getApiErrorDetail(err, 'Import failed');
+      setResumeRow(data.next_row);
       setError(
         data.next_row > 0
-          ? `${detail}. Rows 1–${data.next_row} were already imported (${data.created} created, ${data.updated} updated); importing the file again updates them instead of duplicating.`
+          ? `${detail}. Rows 1–${data.next_row} are already imported; continue from row ${data.next_row + 1} to finish the rest.`
           : detail,
       );
       qc.invalidateQueries({ queryKey: ['products'] });
@@ -419,9 +423,18 @@ export default function BulkImportModal({ onClose }: { onClose: () => void }) {
               >
                 <ArrowLeft size={15} /> Back
               </button>
+              {resumeRow > 0 && busy === null && (
+                <button
+                  type="button"
+                  onClick={() => handleImport(resumeRow)}
+                  className="flex-1 py-2.5 bg-primary text-white rounded-xl text-sm font-semibold hover:bg-primary/95 transition inline-flex items-center justify-center gap-2"
+                >
+                  Continue from row {resumeRow + 1}
+                </button>
+              )}
               <button
                 type="button"
-                onClick={handleImport}
+                onClick={() => handleImport()}
                 disabled={busy !== null || report.rows.length === 0 || errorCount === report.rows.length}
                 className="flex-1 py-2.5 bg-primary text-white rounded-xl text-sm font-semibold hover:bg-primary/95 disabled:opacity-60 transition inline-flex items-center justify-center gap-2"
               >
@@ -432,6 +445,8 @@ export default function BulkImportModal({ onClose }: { onClose: () => void }) {
                     : 'Importing...'
                   : errorCount === report.rows.length
                   ? 'No importable rows'
+                  : resumeRow > 0
+                  ? 'Start over'
                   : `Import ${report.rows.length - errorCount} row${report.rows.length - errorCount === 1 ? '' : 's'}`}
               </button>
             </>

@@ -5,7 +5,7 @@ from fastapi import UploadFile
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Banner, BlogPost, Category, MediaAsset, Page, Product, Story
+from app.db.models import Banner, BlogPost, Category, MediaAsset, OrderItem, Page, Product, Story
 from app.utils.image_processing import is_readable_image
 from app.utils.image_upload import delete_image_file, extract_relative_key, resolve_image_url, upload_image_file
 
@@ -67,7 +67,26 @@ async def usage_map(db: AsyncSession) -> dict[str, list[str]]:
     for title, body in (await db.execute(select(Page.title, Page.body))).all():
         for match in KEY_PATTERN.findall(body or ""):
             add(match, f"Page: {title}")
+    order_images = select(OrderItem.resolved_image_url).where(OrderItem.resolved_image_url.is_not(None)).distinct()
+    for (image,) in (await db.execute(order_images)).all():
+        add(image, "Past orders")
+        for match in KEY_PATTERN.findall(image):
+            add(match, "Past orders")
     return usage
+
+
+def product_image_keys(product: Product) -> set[str]:
+    keys = {key for key in (_normalize(k) for k in product.images or []) if key}
+    _walk(product.variants or {}, keys)
+    return keys
+
+
+async def unused_keys(db: AsyncSession, keys: set[str]) -> list[str]:
+    if not keys:
+        return []
+    usage = await usage_map(db)
+    library = set((await db.execute(select(MediaAsset.key).where(MediaAsset.key.in_(keys)))).scalars().all())
+    return sorted(k for k in keys if k not in usage and k not in library)
 
 
 async def list_media(

@@ -8,6 +8,7 @@ import EditorialCollection from '@/components/home/EditorialCollection';
 import FeaturedProductsGrid from '@/components/home/FeaturedProductsGrid';
 import StyleInspiration from '@/components/home/StyleInspiration';
 import HomeCollectionBlocks from '@/components/home/HomeCollectionBlocks';
+import HomeSections from '@/components/home/HomeSections';
 import TestimonialsSection from '@/components/home/TestimonialsSection';
 import BlogSection from '@/components/home/BlogSection';
 
@@ -29,6 +30,11 @@ export default function HomePage() {
       {/* Featured products — tabbed new/bestseller/trending */}
       <ErrorBoundary>
         <FeaturedProductsGrid />
+      </ErrorBoundary>
+
+      {/* Admin-built product rows (Content › Homepage sections) */}
+      <ErrorBoundary>
+        <HomeSections />
       </ErrorBoundary>
 
       {/* Repeated collection banner + slidable product bar blocks (admin-editable) */}

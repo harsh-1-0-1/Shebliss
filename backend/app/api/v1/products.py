@@ -3,6 +3,7 @@ import json
 from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
+from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -159,12 +160,17 @@ async def get_product_raw(
         "cost_price": product.cost_price,
         "stock_qty": product.stock_qty,
         "category_id": product.category_id,
+        "additional_category_ids": product.additional_category_ids,
         "images": product.images or [],  # relative keys, not resolved URLs
         "tags": product.tags or [],
         "badge": product.badge,
         "is_active": product.is_active,
         "variants": product.variants,  # raw dict with relative keys in image fields
         "faqs": product.faqs,
+        "care_tips": product.care_tips or [],
+        "styling_tips": product.styling_tips or [],
+        "shipping_info": product.shipping_info,
+        "more_info": product.more_info,
         "created_at": product.created_at.isoformat() if product.created_at else None,
     }
 
@@ -343,6 +349,11 @@ async def create_product(
     badge: Annotated[str | None, Form()] = None,
     variants: Annotated[str | None, Form()] = None,
     faqs: Annotated[str | None, Form()] = None,  # JSON string: [{question, answer}, ...]
+    additional_category_ids: Annotated[str, Form()] = "[]",
+    care_tips: Annotated[str, Form()] = "[]",
+    styling_tips: Annotated[str, Form()] = "[]",
+    shipping_info: Annotated[str | None, Form()] = None,
+    more_info: Annotated[str | None, Form()] = None,
     image_urls: Annotated[str, Form()] = "[]",
     images: list[UploadFile] = File(default=[]),
     db: AsyncSession = Depends(get_db),
@@ -374,19 +385,34 @@ async def create_product(
                 detail="Each product image must be 5MB or smaller",
             )
 
-    payload = ProductCreate(
-        name=name,
-        description=description,
-        price=price,
-        original_price=original_price,
-        cost_price=cost_price,
-        stock_qty=stock_qty,
-        category_id=category_id,
-        tags=json.loads(tags),
-        badge=badge,
-        variants=json.loads(variants) if variants else None,
-        faqs=[FAQItem(**f) for f in json.loads(faqs)] if faqs else None,
-    )
+    try:
+        extra_category_ids = json.loads(additional_category_ids)
+        care_tip_list = json.loads(care_tips)
+        styling_tip_list = json.loads(styling_tips)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=400, detail="Categories and tips must be valid JSON lists") from exc
+
+    try:
+        payload = ProductCreate(
+            name=name,
+            description=description,
+            price=price,
+            original_price=original_price,
+            cost_price=cost_price,
+            stock_qty=stock_qty,
+            category_id=category_id,
+            additional_category_ids=extra_category_ids,
+            care_tips=care_tip_list,
+            styling_tips=styling_tip_list,
+            shipping_info=shipping_info,
+            more_info=more_info,
+            tags=json.loads(tags),
+            badge=badge,
+            variants=json.loads(variants) if variants else None,
+            faqs=[FAQItem(**f) for f in json.loads(faqs)] if faqs else None,
+        )
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.errors()[0].get("msg", "Invalid product data")) from exc
 
     # Flush first to get product.id, then upload using that id as the folder namespace.
     # Track every uploaded key so we can clean up orphaned files if a later upload
@@ -465,10 +491,7 @@ async def delete_product(
     product = await product_service.get_product_by_id(db, product_id)
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
-    try:
-        image_keys = await product_service.delete_products_permanently(db, [product])
-    except product_service.ProductHasOrdersError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    image_keys = await product_service.delete_products_permanently(db, [product])
     await db.commit()
     for key in image_keys:
         await delete_image_file(key)
