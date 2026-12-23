@@ -350,13 +350,16 @@ async def direct_checkout(
 
 
 async def list_orders(
-    db: AsyncSession, user_id: int, page: int = 1, limit: int = 20,
+    db: AsyncSession, user_id: int, page: int = 1, limit: int = 20, min_order_id: int | None = None,
 ) -> tuple[list[Order], int]:
-    count_q = select(func.count()).select_from(Order).where(Order.user_id == user_id)
+    filters = [Order.user_id == user_id]
+    if min_order_id is not None:
+        filters.append(Order.id > min_order_id)
+    count_q = select(func.count()).select_from(Order).where(*filters)
     total = (await db.execute(count_q)).scalar() or 0
     offset = (page - 1) * limit
     result = await db.execute(
-        select(Order).where(Order.user_id == user_id)
+        select(Order).where(*filters)
         .options(
             selectinload(Order.items).selectinload(OrderItem.product),
             selectinload(Order.user),

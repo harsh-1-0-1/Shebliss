@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, status
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -6,7 +6,7 @@ from app.core.cdn import get_real_client_ip
 from app.core.config import settings
 from app.core.exceptions import MaintenanceModeError
 from app.core.rate_limit import limiter
-from app.core.security import get_current_active_user
+from app.core.security import CheckoutUser, get_checkout_user, get_current_active_user
 from app.db.models import User
 from app.db.session import get_db
 from app.schemas.auth import (
@@ -17,7 +17,7 @@ from app.schemas.auth import (
     RegisterRequest,
     TokenResponse,
 )
-from app.services import auth_service
+from app.services import auth_service, cart_service
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -82,11 +82,17 @@ async def logout(body: RefreshRequest):
 
 
 @router.get("/me")
-async def get_me(user: User = Depends(get_current_active_user)):
+async def get_me(checkout_user: CheckoutUser = Depends(get_checkout_user)):
+    user = checkout_user.user
+    if checkout_user.is_guest:
+        return {
+            "id": user.id, "email": user.email, "full_name": "", "phone": None, "is_active": True,
+            "is_admin": False, "is_staff": False, "has_password": False, "is_guest": True,
+        }
     return {
         "id": user.id, "email": user.email, "full_name": user.full_name,
         "phone": user.phone, "is_active": user.is_active, "is_admin": user.is_admin, "is_staff": user.is_staff,
-        "has_password": bool(user.hashed_password),
+        "has_password": bool(user.hashed_password), "is_guest": False,
     }
 
 
@@ -131,7 +137,12 @@ async def google_callback(code: str, state: str, db: AsyncSession = Depends(get_
 
 
 @router.post("/guest", response_model=TokenResponse)
-async def guest_login(body: GuestRequest, db: AsyncSession = Depends(get_db)):
+async def guest_login(
+    body: GuestRequest,
+    cart_session_id: str | None = Cookie(default=None),
+    x_cart_session_id: str | None = Header(default=None, alias="X-Cart-Session-Id"),
+    db: AsyncSession = Depends(get_db),
+):
     if settings.MAINTENANCE:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -143,4 +154,5 @@ async def guest_login(body: GuestRequest, db: AsyncSession = Depends(get_db)):
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
-    return await auth_service.issue_tokens(user)
+    await cart_service.replace_with_guest_cart(db, user.id, x_cart_session_id or cart_session_id)
+    return await auth_service.issue_guest_token(db, user)

@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import get_optional_user, require_admin
+from app.core.security import get_optional_checkout_user, require_admin
 from app.db.models import Coupon, User
 from app.db.session import get_db
 from app.schemas.coupon import (
@@ -49,7 +49,7 @@ async def validate_coupon(
 @public_router.post("/quote", response_model=DiscountQuoteResponse)
 async def quote(
     body: DiscountQuoteRequest,
-    user: User | None = Depends(get_optional_user),
+    user: User | None = Depends(get_optional_checkout_user),
     db: AsyncSession = Depends(get_db),
 ):
     lines = await coupon_service.lines_from_items(db, body.items)

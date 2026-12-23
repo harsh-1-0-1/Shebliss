@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import get_current_active_user
+from app.core.security import CheckoutUser, get_checkout_user, get_current_active_user
 from app.db.models import User
 from app.db.session import get_db
 from app.schemas.address import AddressCreate, AddressResponse, AddressUpdate
@@ -12,19 +12,24 @@ router = APIRouter(prefix="/addresses", tags=["addresses"])
 
 @router.get("", response_model=list[AddressResponse])
 async def list_addresses(
-    user: User = Depends(get_current_active_user),
+    checkout_user: CheckoutUser = Depends(get_checkout_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await address_service.list_addresses(db, user.id)
+    addresses = await address_service.list_addresses(db, checkout_user.user.id)
+    if checkout_user.is_guest:
+        addresses = [a for a in addresses if a.id > checkout_user.address_floor]
+    return addresses
 
 
 @router.post("", response_model=AddressResponse, status_code=201)
 async def create_address(
     body: AddressCreate,
-    user: User = Depends(get_current_active_user),
+    checkout_user: CheckoutUser = Depends(get_checkout_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await address_service.create_address(db, user.id, body)
+    if checkout_user.is_guest:
+        body = body.model_copy(update={"is_default": False})
+    return await address_service.create_address(db, checkout_user.user.id, body)
 
 
 @router.put("/{address_id}", response_model=AddressResponse)

@@ -462,6 +462,16 @@ async def merge_guest_cart(db: AsyncSession, user_id: int, session_id: str) -> C
     return await _load_cart(db, user_cart)
 
 
+async def replace_with_guest_cart(db: AsyncSession, user_id: int, session_id: str | None) -> Cart:
+    """Guest checkout: the account's saved cart is dropped so the guest only sees their own items."""
+    user_cart = await get_or_create_cart(db, user_id=user_id)
+    await clear_cart(db, user_cart)
+    user_cart = await _load_cart(db, user_cart)
+    if not session_id:
+        return user_cart
+    return await merge_guest_cart(db, user_id, session_id)
+
+
 async def clear_cart(db: AsyncSession, cart: Cart) -> None:
     for item in list(cart.items):
         await db.delete(item)

@@ -4,11 +4,16 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import get_current_active_user
-from app.db.models import User
+from app.core.security import CheckoutUser, get_checkout_user
 from app.db.session import get_db
 from app.schemas.order import CheckoutRequest, CheckoutResponse, DirectCheckoutRequest, OrderListResponse, OrderResponse
-from app.services import admin_notification_service, email_service, order_service, whatsapp_service
+from app.services import (
+    address_service,
+    admin_notification_service,
+    email_service,
+    order_service,
+    whatsapp_service,
+)
 
 router = APIRouter(prefix="/orders", tags=["orders"])
 
@@ -32,21 +37,32 @@ async def _send_cod_order_notifications(db: AsyncSession, order_id: int) -> None
         logger.exception("Low stock alert failed for order {}: {}", order_id, exc)
 
 
+async def _buyer_details(db: AsyncSession, checkout_user: CheckoutUser, address_id: int) -> tuple[str, str]:
+    user = checkout_user.user
+    if not checkout_user.is_guest:
+        return user.full_name, user.phone or ""
+    address = await address_service.get_address(db, address_id, user.id)
+    if not address or address.id <= checkout_user.address_floor:
+        raise HTTPException(status_code=400, detail="Address not found")
+    return address.full_name, address.phone
+
+
 @router.post("/checkout", response_model=CheckoutResponse, status_code=201)
 async def checkout(
     body: CheckoutRequest,
-    user: User = Depends(get_current_active_user),
+    checkout_user: CheckoutUser = Depends(get_checkout_user),
     db: AsyncSession = Depends(get_db),
 ):
+    full_name, phone = await _buyer_details(db, checkout_user, body.address_id)
     try:
         order, razorpay_data = await order_service.checkout(
             db,
-            user_id=user.id,
+            user_id=checkout_user.user.id,
             address_id=body.address_id,
             cart_id=body.cart_id,
-            email=user.email,
-            full_name=user.full_name,
-            phone=user.phone or "",
+            email=checkout_user.user.email,
+            full_name=full_name,
+            phone=phone,
             payment_method=body.payment_method,
             coupon_code=body.coupon_code,
         )
@@ -61,18 +77,19 @@ async def checkout(
 @router.post("/direct-checkout", response_model=CheckoutResponse, status_code=201)
 async def direct_checkout(
     body: DirectCheckoutRequest,
-    user: User = Depends(get_current_active_user),
+    checkout_user: CheckoutUser = Depends(get_checkout_user),
     db: AsyncSession = Depends(get_db),
 ):
+    full_name, phone = await _buyer_details(db, checkout_user, body.address_id)
     try:
         order, razorpay_data = await order_service.direct_checkout(
             db,
-            user_id=user.id,
+            user_id=checkout_user.user.id,
             address_id=body.address_id,
             items=body.items,
-            email=user.email,
-            full_name=user.full_name,
-            phone=user.phone or "",
+            email=checkout_user.user.email,
+            full_name=full_name,
+            phone=phone,
             payment_method=body.payment_method,
             coupon_code=body.coupon_code,
         )
@@ -88,10 +105,12 @@ async def direct_checkout(
 async def list_orders(
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=50),
-    user: User = Depends(get_current_active_user),
+    checkout_user: CheckoutUser = Depends(get_checkout_user),
     db: AsyncSession = Depends(get_db),
 ):
-    orders, total = await order_service.list_orders(db, user.id, page, limit)
+    orders, total = await order_service.list_orders(
+        db, checkout_user.user.id, page, limit, min_order_id=checkout_user.order_floor,
+    )
     pages = math.ceil(total / limit) if total else 0
     return OrderListResponse(
         items=[OrderResponse.model_validate(o) for o in orders],
@@ -102,10 +121,10 @@ async def list_orders(
 @router.get("/{order_id}", response_model=OrderResponse)
 async def get_order(
     order_id: int,
-    user: User = Depends(get_current_active_user),
+    checkout_user: CheckoutUser = Depends(get_checkout_user),
     db: AsyncSession = Depends(get_db),
 ):
-    order = await order_service.get_order(db, order_id, user.id)
-    if not order:
+    order = await order_service.get_order(db, order_id, checkout_user.user.id)
+    if not order or (checkout_user.is_guest and order.id <= checkout_user.order_floor):
         raise HTTPException(status_code=404, detail="Order not found")
     return OrderResponse.model_validate(order)
