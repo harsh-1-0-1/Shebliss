@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useForm, useFieldArray } from 'react-hook-form';
+import { useForm, useFieldArray, useWatch } from 'react-hook-form';
 import type { Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -32,6 +32,7 @@ import { PLACEHOLDER_IMAGE } from '@/lib/branding';
 import { useQueryClient } from '@tanstack/react-query';
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
 import BulkImportModal from '@/components/admin/BulkImportModal';
+import { calcProfitMargin, formatInr } from '@/lib/margin';
 import type { FAQItem, Product, ProductListResponse, ProductVariants, VariantGroup, VariantOption } from '@/types';
 
 type ProductFormData = z.infer<typeof productSchema>;
@@ -42,6 +43,7 @@ type VariantOptionDraft = {
   id: string;           // stable ID – preserved for existing options, generated for new
   name: string;
   price: number;
+  cost: string;
   image_keys: string[];  // relative keys array, stored in DB
   image_urls: string[];  // resolved URLs array, display only
   color_hex: string;     // optional hex color for colour-type variants
@@ -60,7 +62,7 @@ function genId(prefix: string): string {
 }
 
 function emptyOption(): VariantOptionDraft {
-  return { id: genId('opt'), name: '', price: 0, image_keys: [], image_urls: [], color_hex: '', uploading: false };
+  return { id: genId('opt'), name: '', price: 0, cost: '', image_keys: [], image_urls: [], color_hex: '', uploading: false };
 }
 
 function emptyGroup(): VariantGroupDraft {
@@ -72,6 +74,10 @@ const productSchema = z.object({
   description: z.string().optional(),
   price: z.coerce.number().positive('Price must be a positive number'),
   original_price: z.coerce.number().positive().optional().or(z.literal(0)),
+  cost_price: z.preprocess(
+    (v) => (v === '' || v == null || Number.isNaN(v) ? undefined : Number(v)),
+    z.number().min(0, 'Cost cannot be negative').optional(),
+  ),
   stock_qty: z.coerce.number().int().min(0, 'Stock cannot be negative'),
   category_id: z.coerce.number().int().positive('Please select a category'),
   badge: z.string().optional(),
@@ -236,6 +242,7 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
       description: '',
       price: 0,
       original_price: undefined,
+      cost_price: undefined,
       stock_qty: 0,
       category_id: undefined,
       badge: '',
@@ -243,6 +250,11 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
     },
   });
   const { fields: tagFields, append: addTag, remove: removeTag } = useFieldArray({ control, name: 'tags' });
+  const [watchedPrice, watchedCost] = useWatch({ control, name: ['price', 'cost_price'] });
+  const pricingMargin = calcProfitMargin(
+    Number(watchedPrice) || 0,
+    watchedCost === undefined || watchedCost === null || String(watchedCost) === '' ? null : Number(watchedCost),
+  );
 
   const applyProductToForm = (p: Product) => {
     reset({
@@ -250,6 +262,7 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
       description: p.description || '',
       price: p.price || 0,
       original_price: p.original_price || undefined,
+      cost_price: p.cost_price ?? editProduct?.cost_price ?? undefined,
       stock_qty: p.stock_qty ?? 0,
       category_id: p.category_id,
       badge: p.badge || '',
@@ -271,6 +284,7 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
             id: opt.id || genId('opt'),
             name: opt.name || '',
             price: Number(opt.price ?? 0),
+            cost: opt.cost != null ? String(opt.cost) : '',
             // images are already resolved URLs from the API; store first as preview
             // backend /admin/raw returns relative keys — handled in rawProduct effect
             image_keys: [],
@@ -348,6 +362,7 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
                 image_keys: rawKeys.length ? rawKeys : opt.image_keys,
                 image_urls: rawKeys.length ? rawUrls : opt.image_urls,
                 color_hex: rawOpt.color_hex || opt.color_hex,
+                cost: rawOpt.cost != null ? String(rawOpt.cost) : opt.cost,
               };
             }),
           };
@@ -375,6 +390,20 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- applyProductToForm is recreated each render; the effect re-runs whenever editProduct/freshProduct changes identity anyway
   }, [isEdit, freshProduct, editProduct, formInitialized]);
+
+  function comboPriceCost(comboKey: string): { price: number; cost: number | null } {
+    const ids = comboKey.split('__');
+    let price = 0;
+    let cost: number | null = 0;
+    for (const group of variantGroups) {
+      for (const opt of group.options) {
+        if (!ids.includes(opt.id)) continue;
+        price += Number(opt.price) || 0;
+        cost = cost === null || opt.cost.trim() === '' || !Number.isFinite(Number(opt.cost)) ? null : cost + Number(opt.cost);
+      }
+    }
+    return { price, cost };
+  }
 
   // ─── Cartesian product helper ────────────────────────────────────────────
   // Returns rows of { key: "optId1__optId2__...", label: "Name1 / Name2 / ..." }
@@ -471,6 +500,7 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
                 id: o.id,
                 name: o.name.trim(),
                 price: Number(o.price || 0),
+                ...(o.cost.trim() !== '' && Number.isFinite(Number(o.cost)) ? { cost: Math.max(0, Number(o.cost)) } : {}),
                 // Per-option images — used as colour fallback on product page
                 ...(o.image_keys.length ? { images: o.image_keys } : {}),
                 ...(o.color_hex.trim() ? { color_hex: o.color_hex.trim() } : {}),
@@ -494,6 +524,7 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
         description: string;
         price: number;
         original_price: number | null;
+        cost_price: number | null;
         stock_qty: number;
         category_id: number;
         badge: string | null;
@@ -505,6 +536,7 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
         description: data.description || '',
         price: data.price,
         original_price: data.original_price || null,
+        cost_price: data.cost_price ?? null,
         stock_qty: totalStock,
         category_id: data.category_id,
         badge: data.badge || null,
@@ -563,6 +595,7 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
         fd.append('category_id', String(payload.category_id));
         fd.append('description', payload.description);
         if (payload.original_price) fd.append('original_price', String(payload.original_price));
+        if (payload.cost_price != null) fd.append('cost_price', String(payload.cost_price));
         fd.append('stock_qty', String(payload.stock_qty));
         fd.append('tags', JSON.stringify(payload.tags));
         if (payload.badge) fd.append('badge', payload.badge);
@@ -816,6 +849,35 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
                         : 'Total units available for this product.'}
                     </p>
                     {errors.stock_qty && <p className="text-xs text-red-500 mt-1">{errors.stock_qty.message}</p>}
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-gray-100">
+                  <div>
+                    <label className="text-xs font-semibold text-gray-700 mb-1 block">Cost per item (₹)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min={0}
+                      {...register('cost_price')}
+                      className={inputClass}
+                      placeholder="350"
+                    />
+                    <p className="text-[12px] text-gray-400 mt-1">What you paid for it. Customers won&apos;t see this.</p>
+                    {errors.cost_price && <p className="text-xs text-red-500 mt-1">{errors.cost_price.message}</p>}
+                  </div>
+                  <div>
+                    <span className="text-xs font-semibold text-gray-700 mb-1 block">Profit</span>
+                    <p className={`px-3 py-2 rounded-lg bg-gray-50 border border-gray-100 text-sm font-medium ${pricingMargin && pricingMargin.profit < 0 ? 'text-red-600' : 'text-gray-900'}`}>
+                      {pricingMargin ? formatInr(pricingMargin.profit) : '--'}
+                    </p>
+                    <p className="text-[12px] text-gray-400 mt-1">Selling price minus cost per item.</p>
+                  </div>
+                  <div>
+                    <span className="text-xs font-semibold text-gray-700 mb-1 block">Margin</span>
+                    <p className={`px-3 py-2 rounded-lg bg-gray-50 border border-gray-100 text-sm font-medium ${pricingMargin && pricingMargin.profit < 0 ? 'text-red-600' : 'text-gray-900'}`}>
+                      {pricingMargin ? `${pricingMargin.margin}%` : '--'}
+                    </p>
+                    <p className="text-[12px] text-gray-400 mt-1">Profit as a share of the selling price.</p>
                   </div>
                 </div>
               </div>
@@ -1164,6 +1226,25 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
                                 />
                               </div>
 
+                              <div className="flex items-center gap-1 shrink-0">
+                                <span className="text-xs text-gray-500">Cost ₹</span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step="0.01"
+                                  value={opt.cost}
+                                  onChange={(e) => {
+                                    const v = e.target.value;
+                                    setVariantGroups(prev => prev.map(g => g.id !== group.id ? g : {
+                                      ...g, options: g.options.map(o => o.id !== opt.id ? o : { ...o, cost: v }),
+                                    }));
+                                  }}
+                                  placeholder="Cost"
+                                  title="Cost per item for this option (admin only)"
+                                  className="w-24 px-2 py-1.5 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
+                                />
+                              </div>
+
                               {/* Colour variants: quick add-photo button (full management in table below) */}
                               {isColourGroup && (
                                 <label
@@ -1263,6 +1344,7 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
                           <thead className="bg-gray-100 text-gray-600 border-b">
                             <tr>
                               <th className="p-3 font-medium">Combination</th>
+                              <th className="p-3 font-medium">Price / Profit</th>
                               <th className="p-3 font-medium">
                                 Stock
                                 <span className="font-normal text-gray-400 ml-1">(per combination)</span>
@@ -1281,6 +1363,20 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
                                 <tr key={row.key} className="border-b last:border-0 bg-white">
                                   <td className="p-3 font-semibold text-gray-800 whitespace-nowrap align-top pt-4">
                                     {row.label}
+                                  </td>
+                                  <td className="p-3 align-top pt-4 whitespace-nowrap">
+                                    {(() => {
+                                      const { price, cost } = comboPriceCost(row.key);
+                                      const pm = calcProfitMargin(price, cost);
+                                      return (
+                                        <>
+                                          <span className="font-medium text-gray-800 block">{formatInr(price)}</span>
+                                          <span className={`text-[11px] ${pm && pm.profit < 0 ? 'text-red-600' : 'text-gray-500'}`}>
+                                            {pm ? `${formatInr(pm.profit)} · ${pm.margin}%` : 'Add cost to see margin'}
+                                          </span>
+                                        </>
+                                      );
+                                    })()}
                                   </td>
                                   <td className="p-3 align-top pt-3.5">
                                     <input
@@ -1515,11 +1611,17 @@ export default function ProductsAdminPage() {
   async function runBulk(action: ProductBulkActionName, extra: { category_id?: number; stock_delta?: number } = {}) {
     const ids = [...selected];
     if (!ids.length) return;
-    if ((action === 'hide' || action === 'delete') && !confirm(`Hide ${ids.length} product(s) from the store?`)) return;
+    if (action === 'hide' && !confirm(`Hide ${ids.length} product(s) from the store?`)) return;
+    if (action === 'delete' && !confirm(`Permanently delete ${ids.length} product(s)? This can't be undone. Products that are in past orders will be kept; hide those instead.`)) return;
     try {
       const result = await bulkMutation.mutateAsync({ ids, action, ...extra });
-      const skipped = result.skipped.length ? ` · ${result.skipped.length} skipped (stock is per variant, use Inventory)` : '';
-      toast.success(`${result.updated.length} product(s) updated${skipped}`);
+      if (action === 'delete') {
+        const kept = result.skipped.length ? ` · ${result.skipped.length} kept because they are in past orders (hide them instead)` : '';
+        toast.success(`${result.updated.length} product(s) deleted${kept}`);
+      } else {
+        const skipped = result.skipped.length ? ` · ${result.skipped.length} skipped (stock is per variant, use Inventory)` : '';
+        toast.success(`${result.updated.length} product(s) updated${skipped}`);
+      }
       setSelected(new Set());
       setBulkCategory('');
     } catch (err) {
@@ -1547,13 +1649,28 @@ export default function ProductsAdminPage() {
     });
   }
 
-  async function handleDelete(id: number, name: string) {
+  async function handleHide(id: number, name: string) {
     if (!confirm(`Hide "${name}" from the store? You can restore it later from the Hidden tab.`)) return;
     try {
-      await deleteMutation.mutateAsync(id);
+      await activeMutation.mutateAsync({ id, is_active: false });
       toast.success('Product hidden');
     } catch {
       toast.error('Failed to hide product');
+    }
+  }
+
+  async function handleDelete(id: number, name: string) {
+    if (!confirm(`Permanently delete "${name}"? This can't be undone.`)) return;
+    try {
+      await deleteMutation.mutateAsync(id);
+      setSelected((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+      toast.success('Product deleted');
+    } catch (err) {
+      toast.error(getApiErrorDetail(err, 'Failed to delete product'));
     }
   }
 
@@ -1780,6 +1897,14 @@ export default function ProductsAdminPage() {
                     {p.original_price && (
                       <span className="text-gray-400 text-xs line-through ml-1.5">₹{p.original_price}</span>
                     )}
+                    {(() => {
+                      const pm = calcProfitMargin(p.price, p.cost_price);
+                      return pm ? (
+                        <span className={`block text-[11px] mt-0.5 ${pm.profit < 0 ? 'text-red-600' : 'text-gray-500'}`}>
+                          Cost ₹{p.cost_price} · {pm.margin}% margin
+                        </span>
+                      ) : null;
+                    })()}
                   </td>
                   <td className="px-5 py-3">{getStockBadge(p.stock_qty)}</td>
                   <td className="px-5 py-3">
@@ -1798,8 +1923,8 @@ export default function ProductsAdminPage() {
                       </button>
                       {p.is_active ? (
                         <button
-                          onClick={() => handleDelete(p.id, p.name)}
-                          className="p-1.5 text-red-400 hover:text-red-600 rounded-lg hover:bg-red-50 transition"
+                          onClick={() => handleHide(p.id, p.name)}
+                          className="p-1.5 text-gray-400 hover:text-gray-700 rounded-lg hover:bg-gray-50 transition"
                           title="Hide product"
                         >
                           <EyeOff size={15} />
@@ -1813,6 +1938,13 @@ export default function ProductsAdminPage() {
                           <RotateCcw size={15} />
                         </button>
                       )}
+                      <button
+                        onClick={() => handleDelete(p.id, p.name)}
+                        className="p-1.5 text-red-400 hover:text-red-600 rounded-lg hover:bg-red-50 transition"
+                        title="Delete product permanently"
+                      >
+                        <Trash2 size={15} />
+                      </button>
                     </div>
                   </td>
                 </tr>
@@ -1841,7 +1973,13 @@ export default function ProductsAdminPage() {
               />
               <div className="flex-1 min-w-0">
                 <span className="font-semibold text-sm block truncate text-gray-900">{p.name}</span>
-                <p className="text-xs font-semibold text-primary mt-0.5">₹{p.price}</p>
+                <p className="text-xs font-semibold text-primary mt-0.5">
+                  ₹{p.price}
+                  {(() => {
+                    const pm = calcProfitMargin(p.price, p.cost_price);
+                    return pm ? <span className={`font-normal ml-1.5 ${pm.profit < 0 ? 'text-red-600' : 'text-gray-500'}`}>{pm.margin}% margin</span> : null;
+                  })()}
+                </p>
                 <div className="mt-1.5 flex flex-wrap gap-1.5 items-center">
                   {getStockBadge(p.stock_qty)}
                 </div>
@@ -1852,7 +1990,7 @@ export default function ProductsAdminPage() {
                     <Edit2 size={15} />
                   </button>
                   {p.is_active ? (
-                    <button onClick={() => handleDelete(p.id, p.name)} className="p-2 text-red-400 hover:text-red-600" title="Hide product">
+                    <button onClick={() => handleHide(p.id, p.name)} className="p-2 text-gray-400 hover:text-gray-700" title="Hide product">
                       <EyeOff size={15} />
                     </button>
                   ) : (
@@ -1860,6 +1998,9 @@ export default function ProductsAdminPage() {
                       <RotateCcw size={15} />
                     </button>
                   )}
+                  <button onClick={() => handleDelete(p.id, p.name)} className="p-2 text-red-400 hover:text-red-600" title="Delete product permanently">
+                    <Trash2 size={15} />
+                  </button>
                 </div>
                 <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${p.is_active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
                   {p.is_active ? 'Active' : 'Hidden'}

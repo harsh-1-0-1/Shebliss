@@ -60,11 +60,23 @@ MAX_XLSX_BYTES = 40 * 1024 * 1024
 REQUIRED_HEADERS = ("name", "category", "price")
 FALLBACK_CATEGORY_NAME = "Uncategorized"
 FALLBACK_CATEGORY_SLUG = "uncategorized"
-OPTIONAL_HEADERS = ("original_price", "stock_qty", "description", "badge", "tags", "image_files")
+OPTIONAL_HEADERS = ("original_price", "cost_price", "stock_qty", "description", "badge", "tags", "image_files")
+HEADER_ALIASES = {
+    "purchased price": "cost_price",
+    "purchased_price": "cost_price",
+    "purchase price": "cost_price",
+    "purchase_price": "cost_price",
+    "cost price": "cost_price",
+    "cost": "cost_price",
+    "cost per item": "cost_price",
+    "cost_per_item": "cost_price",
+    "original price": "original_price",
+    "stock qty": "stock_qty",
+}
 
 PICTURE_COLUMNS = tuple(f"PICTURE {n}" for n in range(1, MAX_IMAGES_PER_ROW + 1))
 TEMPLATE_HEADERS = (
-    "name", "category", "price", "original_price", "stock_qty",
+    "name", "category", "price", "cost_price", "original_price", "stock_qty",
     "description", "badge", "tags", *PICTURE_COLUMNS,
 )
 _PICTURE_RE = re.compile(r"^(?:picture|image)[ _]?(\d+)$")
@@ -82,7 +94,9 @@ TEMPLATE_INSTRUCTIONS = (
     "1. Fill one product per row on the 'Products' sheet.",
     "2. Columns marked * are required: name, category, price.",
     "3. category should match an existing category; blank or unknown ones go into 'Uncategorized' for the admin to fix later.",
-    "4. original_price must be greater than or equal to price.",
+    "4. original_price must be greater than or equal to price; it is shown struck through on the store.",
+    "   cost_price (also accepted as 'purchased price') is what you paid per item. It is only",
+    "   visible in the admin and is used to show profit and margin. Leave blank if unknown.",
     "5. stock_qty must be a whole number (leave blank = 0 for new products).",
     "6. tags are separated by a pipe: antique|festive.",
     "7. Insert each product's photos into the PICTURE 1..5 cells on that row.",
@@ -95,10 +109,10 @@ TEMPLATE_INSTRUCTIONS = (
 )
 
 TEMPLATE_CSV = (
-    "name,category,price,original_price,stock_qty,description,badge,tags,image_files\n"
-    "Blue Jhumka,Earrings,499,699,25,Cotton-lined jhumka,New Arrival,gold|festive,"
+    "name,category,price,cost_price,original_price,stock_qty,description,badge,tags,image_files\n"
+    "Blue Jhumka,Earrings,499,220,699,25,Cotton-lined jhumka,New Arrival,gold|festive,"
     "jhumka_front.jpg|https://cdn.example.com/jhumka_back.jpg\n"
-    "Red Bangle,Bangles & Bracelets,299,,40,,Bestseller,red,a.png\n"
+    "Red Bangle,Bangles & Bracelets,299,,,40,,Bestseller,red,a.png\n"
 )
 
 
@@ -119,6 +133,7 @@ class RowData:
     category_id: int | None
     price: float
     original_price: float | None = None
+    cost_price: float | None = None
     stock_qty: int | None = None
     description: str | None = None
     badge: str | None = None
@@ -135,7 +150,8 @@ class RowData:
 
 def _norm_header(value: str) -> str:
     """Lowercase a header, tolerating a trailing '*' required-marker."""
-    return value.strip().lower().removesuffix("*").strip()
+    name = value.strip().lower().removesuffix("*").strip()
+    return HEADER_ALIASES.get(name, name)
 
 
 def _check_headers(headers: list[str]) -> None:
@@ -456,6 +472,15 @@ def build_row_data(
         if original_price < price:
             raise RowError("original_price must be greater than or equal to price")
 
+    cost_price: float | None = None
+    if row.get("cost_price", "").strip():
+        try:
+            cost_price = float(row["cost_price"])
+        except ValueError as exc:
+            raise RowError(f"cost_price '{row['cost_price']}' is not a number") from exc
+        if cost_price < 0:
+            raise RowError("cost_price cannot be negative")
+
     stock_qty: int | None = None
     if row.get("stock_qty", "").strip():
         raw_stock = row["stock_qty"]
@@ -495,6 +520,7 @@ def build_row_data(
         category_id=category.id if category else None,
         price=price,
         original_price=original_price,
+        cost_price=cost_price,
         stock_qty=stock_qty,
         description=row.get("description", "").strip() or None,
         badge=badge,
@@ -544,6 +570,8 @@ async def validate_rows(
                 )
             if data.category_note:
                 warnings.append(_fallback_warning(index, data.category_note))
+            if data.cost_price is not None and data.cost_price >= data.price:
+                warnings.append(f"Row {index}: cost_price {data.cost_price:g} is not below price {data.price:g} (no profit)")
             category = cat_map.get(row.get("category", "").strip().lower())
             if category and not category.is_active:
                 warnings.append(f"Row {index}: category '{category.name}' is inactive")
@@ -709,6 +737,8 @@ def _update_payload(data: RowData) -> ProductUpdate:
         payload["category_id"] = data.category_id
     if data.original_price is not None:
         payload["original_price"] = data.original_price
+    if data.cost_price is not None:
+        payload["cost_price"] = data.cost_price
     if data.stock_qty is not None:
         payload["stock_qty"] = data.stock_qty
     if data.description is not None:
@@ -726,6 +756,7 @@ def _create_payload(data: RowData) -> ProductCreate:
         category_id=data.category_id,
         price=data.price,
         original_price=data.original_price,
+        cost_price=data.cost_price,
         stock_qty=data.stock_qty or 0,
         description=data.description,
         badge=data.badge,
@@ -933,16 +964,16 @@ def build_template_xlsx() -> bytes:
             cell.value = f"{cell.value} *"
 
     ws.append([
-        "Blue Jhumka", "Earrings", 499, 699, 25, "Cotton-lined jhumka",
+        "Blue Jhumka", "Earrings", 499, 220, 699, 25, "Cotton-lined jhumka",
         "New Arrival", "gold|festive", "", "", "", "", "",
     ])
     ws.append([
-        "Red Bangle", "Bangles", 299, None, 40, "",
+        "Red Bangle", "Bangles", 299, None, None, 40, "",
         "Bestseller", "red", "", "", "", "", "",
     ])
 
     widths = {
-        "name": 34, "category": 16, "price": 10, "original_price": 14, "stock_qty": 10,
+        "name": 34, "category": 16, "price": 10, "cost_price": 12, "original_price": 14, "stock_qty": 10,
         "description": 44, "badge": 14, "tags": 22,
     }
     for idx, header in enumerate(TEMPLATE_HEADERS, start=1):

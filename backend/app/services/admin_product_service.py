@@ -9,7 +9,8 @@ from sqlalchemy.orm.attributes import flag_modified
 from app.db.models import Category, Product
 from app.services import product_service
 from app.services.settings_service import LOW_STOCK_THRESHOLD
-from app.utils.image_upload import resolve_image_url
+from app.utils.image_upload import delete_image_file, resolve_image_url
+from app.utils.variant_pricing import calculate_profit_margin
 
 BULK_ACTIONS = ("hide", "restore", "delete", "set_category", "adjust_stock")
 
@@ -42,10 +43,14 @@ async def bulk_update(
     products = list(
         (await db.execute(select(Product).where(Product.id.in_(product_ids)).with_for_update())).scalars().all()
     )
+    found = {p.id for p in products}
+    not_found = [pid for pid in product_ids if pid not in found]
+    if action == "delete":
+        return await _bulk_delete(db, products, not_found)
     updated: list[int] = []
     skipped: list[int] = []
     for product in products:
-        if action in ("hide", "delete"):
+        if action == "hide":
             product.is_active = False
         elif action == "restore":
             product.is_active = True
@@ -60,12 +65,18 @@ async def bulk_update(
 
     await db.flush()
     await _invalidate(products)
-    found = {p.id for p in products}
-    return {
-        "updated": updated,
-        "skipped": skipped,
-        "not_found": [pid for pid in product_ids if pid not in found],
-    }
+    return {"updated": updated, "skipped": skipped, "not_found": not_found}
+
+
+async def _bulk_delete(db: AsyncSession, products: list[Product], not_found: list[int]) -> dict:
+    ordered = await product_service.product_ids_with_orders(db, [p.id for p in products])
+    deletable = [p for p in products if p.id not in ordered]
+    deleted = [p.id for p in deletable]
+    image_keys = await product_service.delete_products_permanently(db, deletable)
+    await db.commit()
+    for key in image_keys:
+        await delete_image_file(key)
+    return {"updated": deleted, "skipped": sorted(ordered), "not_found": not_found}
 
 
 async def export_products_csv(
@@ -83,8 +94,12 @@ async def export_products_csv(
     categories = dict((await db.execute(select(Category.id, Category.name))).all())
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(["ID", "Name", "Slug", "Category", "Price", "Original price", "Stock", "Status", "Tags", "Created"])
+    writer.writerow([
+        "ID", "Name", "Slug", "Category", "Price", "Original price", "Cost per item", "Profit", "Margin %",
+        "Stock", "Status", "Tags", "Created",
+    ])
     for p in items:
+        profit, margin = calculate_profit_margin(p.price, p.cost_price)
         writer.writerow([
             p.id,
             p.name,
@@ -92,6 +107,9 @@ async def export_products_csv(
             categories.get(p.category_id, ""),
             p.price,
             p.original_price if p.original_price is not None else "",
+            p.cost_price if p.cost_price is not None else "",
+            profit if profit is not None else "",
+            margin if margin is not None else "",
             p.stock_qty,
             "active" if p.is_active else "hidden",
             ", ".join(p.tags or []),

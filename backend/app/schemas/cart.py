@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_serializer
 
 
 class CartItemCreate(BaseModel):
@@ -25,6 +25,11 @@ class CartItemProduct(BaseModel):
     variants: dict | None = None
 
     model_config = {"from_attributes": True}
+
+    @field_serializer("variants")
+    def serialize_variants(self, variants: dict | None) -> dict | None:
+        from app.utils.variant_pricing import strip_variant_costs
+        return strip_variant_costs(variants)
 
 
 class CartItemResponse(BaseModel):

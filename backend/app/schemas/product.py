@@ -10,6 +10,7 @@ class VariantOption(BaseModel):
     id: str = Field(default_factory=lambda: f"opt_{uuid.uuid4().hex[:8]}")
     name: str = Field(min_length=1)
     price: float = Field(ge=0)
+    cost: Optional[float] = Field(default=None, ge=0)
     stock: int = Field(ge=0, default=0)
     images: Optional[List[str]] = None  # relative keys, resolved to URLs in serializer
     color_hex: Optional[str] = None     # hex colour for colour-type variant swatches (e.g. "#ff0000")
@@ -83,6 +84,7 @@ class ProductCreate(BaseModel):
     description: str | None = None
     price: float = Field(gt=0)
     original_price: float | None = None
+    cost_price: float | None = Field(default=None, ge=0)
     stock_qty: int = 0
     category_id: int
     tags: list[str] = []
@@ -102,6 +104,7 @@ class ProductUpdate(BaseModel):
     description: str | None = None
     price: float | None = Field(default=None, gt=0)
     original_price: float | None = None
+    cost_price: float | None = Field(default=None, ge=0)
     stock_qty: int | None = None
     category_id: int | None = None
     images: list[str] | None = None
@@ -155,6 +158,16 @@ class ProductResponse(BaseModel):
     @field_serializer("variants")
     def serialize_variants(self, variants: dict | None) -> dict | None:
         from app.utils.image_upload import resolve_variants_images
+        from app.utils.variant_pricing import strip_variant_costs
+        return resolve_variants_images(strip_variant_costs(variants))
+
+
+class AdminProductResponse(ProductResponse):
+    cost_price: float | None = None
+
+    @field_serializer("variants")
+    def serialize_variants(self, variants: dict | None) -> dict | None:
+        from app.utils.image_upload import resolve_variants_images
         return resolve_variants_images(variants)
 
 
@@ -182,6 +195,14 @@ def validate_variant_structure(variants: dict | None) -> dict | None:
 
 class ProductListResponse(BaseModel):
     items: list[ProductResponse]
+    total: int
+    page: int
+    pages: int
+    limit: int
+
+
+class AdminProductListResponse(BaseModel):
+    items: list[AdminProductResponse]
     total: int
     page: int
     pages: int

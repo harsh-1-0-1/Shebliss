@@ -354,3 +354,52 @@ async def test_update_product_null_variants_does_not_wipe(client: AsyncClient, a
     # so assert on key presence and URL suffix rather than exact raw key
     assert list(v["image_map"].keys()) == ["green__type-1__small"]
     assert v["image_map"]["green__type-1__small"][0].endswith("store/products/1/abc.jpg")
+
+
+@pytest.mark.asyncio
+async def test_cost_price_is_admin_only(client: AsyncClient, admin_token: str):
+    cat = await _seed_category(client, admin_token, "Cost Test")
+    auth = {"Authorization": f"Bearer {admin_token}"}
+    variants = {
+        "variant_groups": [{
+            "id": "vg_size",
+            "label": "Size",
+            "options": [
+                {"id": "opt_s", "name": "S", "price": 500, "cost": 200},
+                {"id": "opt_m", "name": "M", "price": 600},
+            ],
+        }],
+        "stock_map": {"opt_s": 2, "opt_m": 3},
+    }
+    async with test_session_factory() as db:
+        from app.db.models import Product
+        p = Product(
+            name="Cost Earring", slug="cost-earring", price=500.0, original_price=900.0,
+            stock_qty=5, category_id=cat["id"], images=[], is_active=True,
+        )
+        db.add(p)
+        await db.commit()
+        await db.refresh(p)
+        pid = p.id
+
+    resp = await client.put(f"{PROD_URL}/{pid}", json={"cost_price": 250, "variants": variants}, headers=auth)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["cost_price"] == 250
+    assert resp.json()["variants"]["variant_groups"][0]["options"][0]["cost"] == 200
+
+    raw = (await client.get(f"{PROD_URL}/admin/{pid}/raw", headers=auth)).json()
+    assert raw["cost_price"] == 250
+
+    public = (await client.get(f"{PROD_URL}/cost-earring")).json()
+    assert "cost_price" not in public
+    assert all("cost" not in o for o in public["variants"]["variant_groups"][0]["options"])
+    assert public["original_price"] == 900
+
+    listing = (await client.get(PROD_URL)).json()["items"][0]
+    assert "cost_price" not in listing
+
+    negative = await client.put(f"{PROD_URL}/{pid}", json={"cost_price": -1}, headers=auth)
+    assert negative.status_code == 422
+
+    cleared = await client.put(f"{PROD_URL}/{pid}", json={"cost_price": None}, headers=auth)
+    assert cleared.json()["cost_price"] is None
