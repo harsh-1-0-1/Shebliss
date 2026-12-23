@@ -103,7 +103,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
-    mem_limit: 320m
+    mem_limit: 768m
     cpus: 0.75
 
   frontend:
