@@ -564,7 +564,7 @@ async def validate_rows(
             seen.add(normalized)
             if embedded:
                 for i, blob in enumerate(embedded, start=1):
-                    await asyncio.to_thread(_process_image_bytes, blob, f"{name or 'image'}-{i}")
+                    await asyncio.to_thread(_check_image_bytes, blob, f"{name or 'image'}-{i}")
             if data.category_note:
                 warnings.append(_fallback_warning(index, data.category_note))
             if data.cost_price is not None and data.cost_price >= data.price:
@@ -647,20 +647,32 @@ def _read_zip_entry(zf: zipfile.ZipFile, ref: str, name_map: dict[str, str]) -> 
     return zf.read(entry)
 
 
+def _check_image_bytes(data: bytes, filename: str) -> None:
+    """Cheap dry-run check: header, size, format, and a reduced-scale decode."""
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            width, height = img.size
+            detected = (img.format or "").upper()
+            if width * height > MAX_PIXELS:
+                raise RowError(f"Image '{filename}' has too many pixels ({width}x{height})")
+            if detected not in ALLOWED_IMAGE_FORMATS:
+                raise RowError(f"Image '{filename}' must be a JPG, PNG, or WEBP file")
+            img.draft("RGB", (64, 64))
+            img.load()
+    except RowError:
+        raise
+    except Exception as exc:
+        raise RowError(f"Image '{filename}' is not a valid image file") from exc
+
+
 def _process_image_bytes(data: bytes, filename: str) -> ProcessedImage:
     """Pillow-validate bytes and convert them to the stored WebP + variants.
 
     Runs in a thread. Each picture is decoded once, here, and the result is
     what gets uploaded, so the import never holds a full-size photo twice.
     """
+    _check_image_bytes(data, filename)
     try:
-        with Image.open(io.BytesIO(data)) as img:
-            width, height = img.size
-            detected = (img.format or "").upper()
-        if width * height > MAX_PIXELS:
-            raise RowError(f"Image '{filename}' has too many pixels ({width}x{height})")
-        if detected not in ALLOWED_IMAGE_FORMATS:
-            raise RowError(f"Image '{filename}' must be a JPG, PNG, or WEBP file")
         processed = process_image_upload(data, PRODUCT_MAX_BASE_WIDTH, PRODUCT_BASE_QUALITY)
         if processed is None:
             raise RowError(f"Image '{filename}' could not be processed")
