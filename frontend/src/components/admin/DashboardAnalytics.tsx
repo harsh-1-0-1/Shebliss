@@ -4,6 +4,7 @@ import { useAdminDashboard } from '@/hooks/useAdmin';
 import type { AdminDashboard, DashboardMetric, DashboardRange } from '@/hooks/useAdmin';
 import { formatMoney } from '@/components/admin/orderUi';
 import Spinner from '@/components/ui/Spinner';
+import OptimizedImage from '@/components/common/OptimizedImage';
 
 const RANGES: { value: DashboardRange; label: string }[] = [
   { value: 'today', label: 'Today' },
@@ -173,7 +174,7 @@ export default function DashboardAnalytics() {
                   {data.top_products.map((p) => (
                     <li key={`${p.id ?? 'deleted'}-${p.name}`} className="flex items-center gap-2.5">
                       {p.image ? (
-                        <img src={p.image} alt="" className="w-9 h-9 rounded-lg object-cover border" />
+                        <OptimizedImage widths={[400]} sizes="36px" src={p.image} alt="" className="w-9 h-9 rounded-lg object-cover border" />
                       ) : (
                         <div className="w-9 h-9 rounded-lg bg-gray-100 border" />
                       )}

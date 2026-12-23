@@ -6,6 +6,7 @@ import { useBanners } from '@/hooks/useBanners';
 import { useCategories } from '@/hooks/useCategories';
 import { bannerToCollection, categoryToCollection, sortByMenuOrder, useNavItems } from './navData';
 import type { MobileCollection, NavItemDef } from './navData';
+import OptimizedImage from '@/components/common/OptimizedImage';
 
 function CollectionAccordionRow({
   item,
@@ -77,7 +78,7 @@ function CollectionAccordionRow({
               }}
             />
             {item.image && (
-              <img
+              <OptimizedImage widths={[400]} sizes="90px"
                 src={item.image}
                 alt=""
                 loading="lazy"

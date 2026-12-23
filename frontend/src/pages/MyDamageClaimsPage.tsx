@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, ChevronDown, ShieldCheck, Image as ImageIcon, AlertCircle } from 'lucide-react';
 import { useMyDamageClaims } from '@/hooks/useDamageClaims';
 import type { DamageClaim } from '@/types';
+import OptimizedImage from '@/components/common/OptimizedImage';
 
 const STATUS_LABELS: Record<string, string> = {
   submitted: 'Submitted',
@@ -97,7 +98,7 @@ function ClaimCard({ claim }: { claim: DamageClaim }) {
                     rel="noreferrer"
                     className="block aspect-square rounded-lg overflow-hidden border border-gray-200 bg-gray-50 hover:opacity-85 transition"
                   >
-                    <img src={src} alt={`Damage photo ${i + 1}`} className="w-full h-full object-cover" />
+                    <OptimizedImage widths={[400]} sizes="120px" src={src} alt={`Damage photo ${i + 1}`} className="w-full h-full object-cover" />
                   </a>
                 ))}
               </div>

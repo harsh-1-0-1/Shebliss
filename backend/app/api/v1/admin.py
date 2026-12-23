@@ -2,7 +2,7 @@ import math
 from datetime import date, datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -396,9 +396,14 @@ def _csv_response(content: str, name: str) -> Response:
 @router.post("/products/bulk", response_model=ProductBulkResult)
 async def bulk_update_products(
     body: ProductBulkAction,
+    background_tasks: BackgroundTasks,
     _admin: User = Depends(require_staff_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
+    if body.action == "delete":
+        result, image_keys = await admin_product_service.bulk_delete(db, body.ids)
+        background_tasks.add_task(admin_product_service.delete_image_files, image_keys)
+        return result
     try:
         return await admin_product_service.bulk_update(
             db, body.ids, body.action, category_id=body.category_id, stock_delta=body.stock_delta

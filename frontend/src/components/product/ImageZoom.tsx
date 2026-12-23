@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { X, ZoomIn, ZoomOut } from 'lucide-react';
-import { getVariantUrl } from '@/utils/image';
+import { buildSrcset, getVariantUrl, hasVariants } from '@/utils/image';
 
 // Desktop hover-magnifier for a single image. Scales toward the cursor.
 export function ZoomableImage({
@@ -17,6 +17,7 @@ export function ZoomableImage({
   const containerRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const [hovering, setHovering] = useState(false);
+  const [fullSrc, setFullSrc] = useState<string | null>(null);
 
   function handleMove(e: React.MouseEvent) {
     const el = containerRef.current;
@@ -28,14 +29,17 @@ export function ZoomableImage({
     img.style.transformOrigin = `${x}% ${y}%`;
   }
 
-  // Use 1200w variant for zoom detail view, falling back to original for legacy images
-  const zoomSrc = src.includes('_w.webp') ? getVariantUrl(src, 1200) : src;
+  // Show a resized variant until the first hover, then load the full original for sharp zoom
+  const responsive = hasVariants(src) && fullSrc !== src;
 
   return (
     <div
       ref={containerRef}
       className={`relative w-full h-full overflow-hidden cursor-zoom-in ${className}`}
-      onMouseEnter={() => setHovering(true)}
+      onMouseEnter={() => {
+        setHovering(true);
+        setFullSrc(src);
+      }}
       onMouseLeave={() => {
         setHovering(false);
         if (imgRef.current) imgRef.current.style.transformOrigin = '50% 50%';
@@ -44,7 +48,10 @@ export function ZoomableImage({
     >
       <img
         ref={imgRef}
-        src={zoomSrc}
+        src={src}
+        srcSet={responsive ? buildSrcset(src) : undefined}
+        sizes={responsive ? '(min-width: 1280px) 600px, 50vw' : undefined}
+        onError={() => setFullSrc(src)}
         alt={alt}
         draggable={false}
         className="w-full h-full object-cover transition-transform duration-150 ease-out"

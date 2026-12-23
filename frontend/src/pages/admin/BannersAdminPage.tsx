@@ -28,6 +28,7 @@ import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
 import { useCategories } from '@/hooks/useCategories';
 import type { Banner, Category } from '@/types';
 import { getApiErrorDetail } from '@/lib/apiError';
+import OptimizedImage from '@/components/common/OptimizedImage';
 
 const PLACEMENTS = [
   {
@@ -185,7 +186,7 @@ function SortableBannerRow({
       </button>
 
       {banner.image_url ? (
-        <img
+        <OptimizedImage widths={[400]} sizes="64px"
           src={banner.image_url}
           alt=""
           className="w-16 h-10 object-cover rounded-lg shrink-0 bg-gray-50 border border-gray-100"
@@ -804,7 +805,7 @@ function BannerDrawer({
 
               {isEdit && banner?.image_url && !imageCleared && (
                 <div className="relative rounded-lg overflow-hidden border">
-                  <img
+                  <OptimizedImage widths={[400]} sizes="(min-width: 768px) 400px, 100vw"
                     src={banner.image_url}
                     alt="Current banner"
                     className="w-full h-32 object-cover"

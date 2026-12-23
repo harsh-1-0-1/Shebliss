@@ -1,3 +1,4 @@
+import asyncio
 import csv
 import io
 
@@ -16,8 +17,17 @@ BULK_ACTIONS = ("hide", "restore", "delete", "set_category", "adjust_stock")
 
 
 async def _invalidate(products: list[Product]) -> None:
-    for slug in {p.slug for p in products}:
-        await product_service._invalidate_product_cache(slug)
+    await product_service.invalidate_product_caches([p.slug for p in products])
+
+
+async def delete_image_files(keys: list[str]) -> None:
+    limit = asyncio.Semaphore(8)
+
+    async def run(key: str) -> None:
+        async with limit:
+            await delete_image_file(key)
+
+    await asyncio.gather(*(run(key) for key in keys), return_exceptions=True)
 
 
 def _has_variant_stock(product: Product) -> bool:
@@ -34,6 +44,8 @@ async def bulk_update(
 ) -> dict:
     if action not in BULK_ACTIONS:
         raise ValueError(f"Unknown action '{action}'")
+    if action == "delete":
+        raise ValueError("Use bulk_delete for deletes")
     if action == "set_category":
         if category_id is None or not await db.get(Category, category_id):
             raise ValueError("Category not found")
@@ -45,8 +57,6 @@ async def bulk_update(
     )
     found = {p.id for p in products}
     not_found = [pid for pid in product_ids if pid not in found]
-    if action == "delete":
-        return await _bulk_delete(db, products, not_found)
     updated: list[int] = []
     skipped: list[int] = []
     for product in products:
@@ -69,13 +79,19 @@ async def bulk_update(
     return {"updated": updated, "skipped": skipped, "not_found": not_found}
 
 
-async def _bulk_delete(db: AsyncSession, products: list[Product], not_found: list[int]) -> dict:
-    deleted = [p.id for p in products]
+async def bulk_delete(db: AsyncSession, product_ids: list[int]) -> tuple[dict, list[str]]:
+    products = list(
+        (await db.execute(select(Product).where(Product.id.in_(product_ids)).with_for_update())).scalars().all()
+    )
+    found = {p.id for p in products}
     image_keys = await product_service.delete_products_permanently(db, products)
     await db.commit()
-    for key in image_keys:
-        await delete_image_file(key)
-    return {"updated": deleted, "skipped": [], "not_found": not_found}
+    result = {
+        "updated": sorted(found),
+        "skipped": [],
+        "not_found": [pid for pid in product_ids if pid not in found],
+    }
+    return result, image_keys
 
 
 async def export_products_csv(

@@ -6,6 +6,7 @@ import type { MediaItem } from '@/hooks/useContent';
 import { getApiErrorDetail } from '@/lib/apiError';
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
 import Spinner from '@/components/ui/Spinner';
+import OptimizedImage from '@/components/common/OptimizedImage';
 
 export function MediaGrid({ onPick }: { onPick?: (item: MediaItem) => void }) {
   const [search, setSearch] = useState('');
@@ -91,7 +92,7 @@ export function MediaGrid({ onPick }: { onPick?: (item: MediaItem) => void }) {
                 className={`aspect-square bg-gray-100 relative ${onPick ? 'cursor-pointer' : 'cursor-default'}`}
                 aria-label={onPick ? `Insert ${item.filename ?? 'image'}` : undefined}
               >
-                {item.url && <img src={item.url} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover" />}
+                {item.url && <OptimizedImage widths={[400]} sizes="(min-width: 1024px) 200px, 50vw" src={item.url} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover" />}
                 {onPick && (
                   <span className="absolute inset-0 bg-primary/60 text-white text-xs font-semibold items-center justify-center gap-1 hidden group-hover:flex">
                     <Check size={14} /> Insert

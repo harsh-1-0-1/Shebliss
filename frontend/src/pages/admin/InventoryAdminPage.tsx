@@ -7,6 +7,7 @@ import type { InventoryItem } from '@/hooks/useAdmin';
 import { getApiErrorDetail } from '@/lib/apiError';
 import { PLACEHOLDER_IMAGE } from '@/lib/branding';
 import Spinner from '@/components/ui/Spinner';
+import OptimizedImage from '@/components/common/OptimizedImage';
 
 function StockInput({
   value,
@@ -81,7 +82,7 @@ function InventoryRow({ item, threshold }: { item: InventoryItem; threshold: num
       <tr className="border-b last:border-0 align-top">
         <td className="px-4 py-3">
           <div className="flex items-center gap-3">
-            <img src={item.image || PLACEHOLDER_IMAGE} alt="" className="w-10 h-10 rounded-lg object-cover border bg-gray-100" />
+            <OptimizedImage widths={[400]} sizes="40px" src={item.image || PLACEHOLDER_IMAGE} alt="" className="w-10 h-10 rounded-lg object-cover border bg-gray-100" />
             <div className="min-w-0">
               <p className="font-semibold text-gray-900 truncate">{item.name}</p>
               <p className="text-[11px] text-gray-400">

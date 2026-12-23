@@ -8,6 +8,7 @@ import {
 } from '@/hooks/useDamageClaims';
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
 import type { DamageClaim } from '@/types';
+import OptimizedImage from '@/components/common/OptimizedImage';
 
 const STATUSES: ('' | DamageClaim['status'])[] = [
   '',
@@ -163,7 +164,7 @@ function ClaimDrawer({ claim, onClose }: { claim: DamageClaim; onClose: () => vo
                       rel="noreferrer"
                       className="block aspect-square rounded-lg overflow-hidden border border-gray-200 bg-gray-50 hover:opacity-85 transition"
                     >
-                      <img src={src} alt={`Claim photo ${i + 1}`} className="w-full h-full object-cover" />
+                      <OptimizedImage widths={[400]} sizes="120px" src={src} alt={`Claim photo ${i + 1}`} className="w-full h-full object-cover" />
                     </a>
                   ))}
                 </div>

@@ -30,6 +30,7 @@ import {
 import { getApiErrorDetail } from '@/lib/apiError';
 import { PLACEHOLDER_IMAGE } from '@/lib/branding';
 import type { AdminHomeSection, HomeSectionProductBrief } from '@/types';
+import OptimizedImage from '@/components/common/OptimizedImage';
 
 const MAX_PRODUCTS = 24;
 
@@ -64,7 +65,7 @@ function SortableSectionRow({
 
       <div className="flex -space-x-2 shrink-0">
         {section.products.slice(0, 3).map((p) => (
-          <img
+          <OptimizedImage widths={[400]} sizes="36px"
             key={p.id}
             src={p.image || PLACEHOLDER_IMAGE}
             alt=""
@@ -230,7 +231,7 @@ function SectionDrawer({ section, onClose }: { section: AdminHomeSection | null;
               <ul className="divide-y border rounded-lg">
                 {picked.map((p, index) => (
                   <li key={p.id} className="flex items-center gap-3 px-3 py-2">
-                    <img src={p.image || PLACEHOLDER_IMAGE} alt="" className="w-9 h-9 rounded object-cover bg-gray-50" />
+                    <OptimizedImage widths={[400]} sizes="36px" src={p.image || PLACEHOLDER_IMAGE} alt="" className="w-9 h-9 rounded object-cover bg-gray-50" />
                     <div className="flex-1 min-w-0">
                       <p className="text-sm text-gray-800 truncate">{p.name}</p>
                       {!p.is_active && <p className="text-[12px] text-amber-600">Hidden product, won't show</p>}
@@ -283,7 +284,7 @@ function SectionDrawer({ section, onClose }: { section: AdminHomeSection | null;
                   const added = pickedIds.has(p.id);
                   return (
                     <li key={p.id} className="flex items-center gap-3 px-3 py-2">
-                      <img
+                      <OptimizedImage widths={[400]} sizes="36px"
                         src={p.images?.[0] || PLACEHOLDER_IMAGE}
                         alt=""
                         className="w-9 h-9 rounded object-cover bg-gray-50"

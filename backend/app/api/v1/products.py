@@ -2,7 +2,7 @@ import asyncio
 import json
 from typing import Annotated, Literal, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -20,7 +20,7 @@ from app.schemas.product import (
     ProductResponse,
     ProductUpdate,
 )
-from app.services import bulk_import_service, category_service, product_service
+from app.services import admin_product_service, bulk_import_service, category_service, product_service
 from app.utils.image_upload import (
     delete_image_file,
     extract_relative_key,
@@ -511,6 +511,7 @@ async def update_product(
 @router.delete("/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_product(
     product_id: int,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     _admin=Depends(require_staff_or_admin),
 ):
@@ -519,5 +520,4 @@ async def delete_product(
         raise HTTPException(status_code=404, detail="Product not found")
     image_keys = await product_service.delete_products_permanently(db, [product])
     await db.commit()
-    for key in image_keys:
-        await delete_image_file(key)
+    background_tasks.add_task(admin_product_service.delete_image_files, image_keys)
