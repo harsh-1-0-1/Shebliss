@@ -2,12 +2,12 @@ import hashlib
 import math
 import re
 
-from sqlalchemy import Select, cast, func, or_, select  # func used in list_products count queries
+from sqlalchemy import Select, cast, delete, func, or_, select, update  # func used in list_products count queries
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Category, Product
+from app.db.models import CartItem, Category, OrderItem, Product, ProductReview, Story
 from app.schemas.product import ProductCreate, ProductUpdate
 from app.utils.redis import cache_delete, cache_delete_pattern
 
@@ -392,8 +392,35 @@ async def update_product(
     return product
 
 
-async def soft_delete_product(db: AsyncSession, product: Product) -> Product:
-    return await set_product_active(db, product, False)
+class ProductHasOrdersError(Exception):
+    pass
+
+
+async def product_ids_with_orders(db: AsyncSession, product_ids: list[int]) -> set[int]:
+    if not product_ids:
+        return set()
+    rows = await db.execute(select(OrderItem.product_id).where(OrderItem.product_id.in_(product_ids)).distinct())
+    return set(rows.scalars().all())
+
+
+async def delete_products_permanently(db: AsyncSession, products: list[Product]) -> list[str]:
+    if not products:
+        return []
+    ids = [p.id for p in products]
+    if await product_ids_with_orders(db, ids):
+        raise ProductHasOrdersError("This product is in past orders, so it can't be deleted. Hide it instead.")
+    image_keys = [key for p in products for key in (p.images or []) if key]
+    slugs = [p.slug for p in products]
+    await db.execute(delete(CartItem).where(CartItem.product_id.in_(ids)))
+    await db.execute(delete(ProductReview).where(ProductReview.product_id.in_(ids)))
+    await db.execute(update(Story).where(Story.linked_product_id.in_(ids)).values(linked_product_id=None))
+    await db.execute(delete(Product).where(Product.id.in_(ids)).execution_options(synchronize_session=False))
+    await db.flush()
+    for product in products:
+        db.expunge(product)
+    for slug in slugs:
+        await _invalidate_product_cache(slug)
+    return image_keys
 
 
 async def set_product_active(db: AsyncSession, product: Product, is_active: bool) -> Product:

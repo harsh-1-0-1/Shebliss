@@ -502,7 +502,11 @@ export function useDeleteProduct() {
     mutationFn: async (id: number) => {
       await api.delete(`/products/${id}`);
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['products'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['products'] });
+      qc.invalidateQueries({ queryKey: ['admin', 'inventory'] });
+      qc.invalidateQueries({ queryKey: ['admin', 'counts'] });
+    },
   });
 }
 

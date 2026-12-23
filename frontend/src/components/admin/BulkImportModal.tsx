@@ -262,7 +262,7 @@ export default function BulkImportModal({ onClose }: { onClose: () => void }) {
 
               <div className="bg-white rounded-xl border border-gray-200 p-5 text-xs text-gray-500 space-y-1.5">
                 <p className="font-semibold text-gray-700 text-xs">How it works</p>
-                <p>· Required columns: <span className="font-medium text-gray-700">name, category, price</span>. Optional: original_price, stock_qty, description, badge, tags.</p>
+                <p>· Required columns: <span className="font-medium text-gray-700">name, category, price</span>. Optional: cost_price (or &quot;purchased price&quot;, admin only, for profit and margin), original_price (struck-through price), stock_qty, description, badge, tags.</p>
                 <p>· <span className="font-medium text-gray-700">Excel:</span> insert each product's photos into its PICTURE 1–5 cells (max 5, 5MB each, JPG/PNG/WEBP).</p>
                 <p>· <span className="font-medium text-gray-700">CSV:</span> list image filenames (from the ZIP) or public http(s) URLs in the image_files column.</p>
                 <p>· Separate multiple tags or image entries with <code className="bg-gray-100 px-1 rounded">|</code>.</p>

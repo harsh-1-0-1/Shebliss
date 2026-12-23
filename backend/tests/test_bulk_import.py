@@ -111,7 +111,7 @@ async def test_template_csv_variant(client: AsyncClient, admin_token: str):
     resp = await client.get(f"{TEMPLATE_URL}?format=csv", headers={"Authorization": f"Bearer {admin_token}"})
     assert resp.status_code == 200
     assert "text/csv" in resp.headers["content-type"]
-    assert resp.text.splitlines()[0] == HEADERS
+    assert resp.text.splitlines()[0] == "name,category,price,cost_price,original_price,stock_qty,description,badge,tags,image_files"
 
 
 # ---- Validation ----------------------------------------------------------
@@ -428,8 +428,8 @@ async def test_import_too_many_rows_rejected(client: AsyncClient, admin_token: s
 async def test_xlsx_validate_accepts_required_columns_and_pictures(client: AsyncClient, admin_token: str):
     await _seed_category(client, admin_token, "Earrings")
     xlsx = _xlsx_bytes(
-        [["Xlsx Jhumka", "Earrings", 150, None, 3, "desc", "New", "gold|festive", "", "", "", "", ""]],
-        images=[("I2", _png_bytes())],
+        [["Xlsx Jhumka", "Earrings", 150, None, None, 3, "desc", "New", "gold|festive", "", "", "", "", ""]],
+        images=[("J2", _png_bytes())],
     )
     resp = await _post_xlsx(client, admin_token, VALIDATE_URL, xlsx)
     assert resp.status_code == 200, resp.text
@@ -448,8 +448,8 @@ async def test_xlsx_import_rehosts_embedded_images(client: AsyncClient, admin_to
     monkeypatch.setattr("app.services.bulk_import_service.upload_image_file", fake_upload)
 
     xlsx = _xlsx_bytes(
-        [["Xlsx Jhumka", "Earrings", 150, None, 3, "", "", "", "", "", "", "", ""]],
-        images=[("I2", _png_bytes()), ("J2", _png_bytes())],
+        [["Xlsx Jhumka", "Earrings", 150, None, None, 3, "", "", "", "", "", "", "", ""]],
+        images=[("J2", _png_bytes()), ("K2", _png_bytes())],
     )
     resp = await _post_xlsx(client, admin_token, IMPORT_URL, xlsx)
     assert resp.status_code == 200, resp.text
@@ -472,8 +472,8 @@ async def test_xlsx_missing_required_column_rejected(client: AsyncClient, admin_
 async def test_xlsx_corrupt_embedded_picture_fails_row(client: AsyncClient, admin_token: str):
     await _seed_category(client, admin_token, "Earrings")
     xlsx = _corrupt_first_media(_xlsx_bytes(
-        [["Broken Jhumka", "Earrings", 100, None, 1, "", "", "", "", "", "", "", ""]],
-        images=[("I2", _png_bytes())],
+        [["Broken Jhumka", "Earrings", 100, None, None, 1, "", "", "", "", "", "", "", ""]],
+        images=[("J2", _png_bytes())],
     ))
     resp = await _post_xlsx(client, admin_token, VALIDATE_URL, xlsx)
     assert resp.status_code == 200, resp.text
@@ -488,11 +488,47 @@ async def test_xlsx_too_many_embedded_pictures_rejected(client: AsyncClient, adm
     from app.services.bulk_import_service import TEMPLATE_HEADERS
 
     headers = [*TEMPLATE_HEADERS, "PICTURE 6"]
-    row = ["Nine Jhumka", "Earrings", 100, None, 1, "", "", "", "", "", "", "", "", ""]
-    images = [(f"{chr(ord('I') + i)}2", _png_bytes()) for i in range(6)]
+    row = ["Nine Jhumka", "Earrings", 100, None, None, 1, "", "", "", "", "", "", "", "", ""]
+    images = [(f"{chr(ord('J') + i)}2", _png_bytes()) for i in range(6)]
     xlsx = _xlsx_bytes([row], images=images, headers=headers)
     resp = await _post_xlsx(client, admin_token, VALIDATE_URL, xlsx)
     assert resp.status_code == 200, resp.text
     row_result = resp.json()["rows"][0]
     assert row_result["status"] == "error"
     assert "Too many images" in row_result["errors"][0]
+
+
+@pytest.mark.asyncio
+async def test_xlsx_purchased_price_column_sets_cost_price(client: AsyncClient, admin_token: str):
+    await _seed_category(client, admin_token, "Long Necklace")
+    xlsx = _xlsx_bytes(
+        [["Long Haram", "Long Necklace", 900, 420, 1200, 1]],
+        headers=["name *", "category *", "price *", "purchased price", "original_price", "stock_qty"],
+    )
+    resp = await _post_xlsx(client, admin_token, IMPORT_URL, xlsx)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["created"] == 1
+
+    admin_list = await client.get("/api/v1/products/admin", headers={"Authorization": f"Bearer {admin_token}"})
+    item = admin_list.json()["items"][0]
+    assert item["cost_price"] == 420
+    assert item["original_price"] == 1200
+
+    public = await client.get("/api/v1/products")
+    assert "cost_price" not in public.json()["items"][0]
+
+
+@pytest.mark.asyncio
+async def test_cost_price_not_below_price_warns(client: AsyncClient, admin_token: str):
+    await _seed_category(client, admin_token, "Earrings")
+    csv_bytes = (
+        "name,category,price,cost_price\n"
+        "Loss Jhumka,Earrings,100,150\n"
+        "Bad Cost,Earrings,100,-5\n"
+    ).encode()
+    resp = await _post(client, admin_token, VALIDATE_URL, csv_bytes)
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["rows"][0]["status"] == "ok"
+    assert any("no profit" in w for w in body["warnings"])
+    assert body["rows"][1]["errors"] == ["cost_price cannot be negative"]

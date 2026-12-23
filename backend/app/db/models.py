@@ -75,6 +75,7 @@ class Product(Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     price: Mapped[float] = mapped_column(Float, nullable=False)
     original_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cost_price: Mapped[float | None] = mapped_column(Float, nullable=True)
     stock_qty: Mapped[int] = mapped_column(Integer, default=0)
     category_id: Mapped[int] = mapped_column(Integer, ForeignKey("categories.id"), nullable=False)
     images: Mapped[list | None] = mapped_column(JSON, default=list)

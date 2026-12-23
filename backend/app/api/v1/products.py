@@ -10,6 +10,8 @@ from app.core.rate_limit import limiter
 from app.core.security import require_staff_or_admin
 from app.db.session import get_db
 from app.schemas.product import (
+    AdminProductListResponse,
+    AdminProductResponse,
     FAQItem,
     ProductActiveUpdate,
     ProductCreate,
@@ -154,6 +156,7 @@ async def get_product_raw(
         "description": product.description,
         "price": product.price,
         "original_price": product.original_price,
+        "cost_price": product.cost_price,
         "stock_qty": product.stock_qty,
         "category_id": product.category_id,
         "images": product.images or [],  # relative keys, not resolved URLs
@@ -267,7 +270,7 @@ async def bulk_import(
     )
 
 
-@router.get("/admin", response_model=ProductListResponse)
+@router.get("/admin", response_model=AdminProductListResponse)
 async def admin_list_products(
     db: AsyncSession = Depends(get_db),
     _admin=Depends(require_staff_or_admin),
@@ -287,8 +290,8 @@ async def admin_list_products(
         page=page,
         limit=limit,
     )
-    return ProductListResponse(
-        items=[ProductResponse.model_validate(p) for p in items],
+    return AdminProductListResponse(
+        items=[AdminProductResponse.model_validate(p) for p in items],
         total=total,
         page=page,
         pages=pages,
@@ -296,7 +299,7 @@ async def admin_list_products(
     )
 
 
-@router.patch("/{product_id}/active", response_model=ProductResponse)
+@router.patch("/{product_id}/active", response_model=AdminProductResponse)
 async def set_product_active(
     product_id: int,
     body: ProductActiveUpdate,
@@ -307,7 +310,7 @@ async def set_product_active(
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
     product = await product_service.set_product_active(db, product, body.is_active)
-    return ProductResponse.model_validate(product)
+    return AdminProductResponse.model_validate(product)
 
 
 @router.get("/{slug}", response_model=ProductResponse)
@@ -327,13 +330,14 @@ async def get_product(slug: str, response: Response, db: AsyncSession = Depends(
     return resp
 
 
-@router.post("", response_model=ProductResponse, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=AdminProductResponse, status_code=status.HTTP_201_CREATED)
 async def create_product(
     name: Annotated[str, Form()],
     price: Annotated[float, Form()],
     category_id: Annotated[int, Form()],
     description: Annotated[str | None, Form()] = None,
     original_price: Annotated[float | None, Form()] = None,
+    cost_price: Annotated[float | None, Form()] = None,
     stock_qty: Annotated[int, Form()] = 0,
     tags: Annotated[str, Form()] = "[]",
     badge: Annotated[str | None, Form()] = None,
@@ -375,6 +379,7 @@ async def create_product(
         description=description,
         price=price,
         original_price=original_price,
+        cost_price=cost_price,
         stock_qty=stock_qty,
         category_id=category_id,
         tags=json.loads(tags),
@@ -413,7 +418,7 @@ async def create_product(
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.put("/{product_id}", response_model=ProductResponse)
+@router.put("/{product_id}", response_model=AdminProductResponse)
 async def update_product(
     product_id: int,
     body: ProductUpdate,
@@ -460,4 +465,10 @@ async def delete_product(
     product = await product_service.get_product_by_id(db, product_id)
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
-    await product_service.soft_delete_product(db, product)
+    try:
+        image_keys = await product_service.delete_products_permanently(db, [product])
+    except product_service.ProductHasOrdersError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await db.commit()
+    for key in image_keys:
+        await delete_image_file(key)

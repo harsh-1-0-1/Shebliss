@@ -33,6 +33,7 @@ export interface Product {
   description: string | null;
   price: number;
   original_price: number | null;
+  cost_price?: number | null;
   stock_qty: number;
   category_id: number;
   images: string[];
@@ -49,6 +50,7 @@ export interface VariantOption {
   id: string;
   name: string;
   price: number;
+  cost?: number | null;
   /** Legacy per-option stock — no longer used for availability (stock_map is the
    *  source of truth per combination). Retained in the API as the migration source. */
   stock?: number;

@@ -236,3 +236,27 @@ def get_variant_snapshot_from_options(
     """
     result = calculate_variant_price(product, selected_options, quantity=1, validate_stock=False)
     return result.get("variant_snapshot", [])
+
+
+def strip_variant_costs(variants: dict | None) -> dict | None:
+    if not isinstance(variants, dict) or not isinstance(variants.get("variant_groups"), list):
+        return variants
+    cleaned = dict(variants)
+    cleaned["variant_groups"] = [
+        {
+            **group,
+            "options": [
+                {k: v for k, v in option.items() if k != "cost"}
+                for option in group.get("options", [])
+            ],
+        }
+        for group in variants["variant_groups"]
+    ]
+    return cleaned
+
+
+def calculate_profit_margin(price: float | None, cost: float | None) -> tuple[Optional[float], Optional[float]]:
+    if price is None or cost is None or price <= 0:
+        return None, None
+    profit = round(price - cost, 2)
+    return profit, round(profit / price * 100, 1)
