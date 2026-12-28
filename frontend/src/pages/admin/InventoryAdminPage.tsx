@@ -8,6 +8,7 @@ import { getApiErrorDetail } from '@/lib/apiError';
 import { PLACEHOLDER_IMAGE } from '@/lib/branding';
 import Spinner from '@/components/ui/Spinner';
 import OptimizedImage from '@/components/common/OptimizedImage';
+import InventoryValueSummary from '@/components/admin/InventoryValueSummary';
 
 function StockInput({
   value,
@@ -132,6 +133,8 @@ export default function InventoryAdminPage() {
           <p className="text-xs text-gray-500 mt-0.5">Edit stock inline. Press Enter or click away to save.</p>
         </div>
       </div>
+
+      <InventoryValueSummary />
 
       <div className="bg-white p-3 border rounded-xl flex flex-col md:flex-row gap-3 items-center justify-between">
         <div className="flex gap-1">

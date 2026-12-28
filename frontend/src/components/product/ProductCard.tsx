@@ -235,7 +235,7 @@ export default function ProductCard({ product }: { product: Product }) {
             onClick={handleAdd}
             className="sm:hidden mt-1.5 w-full py-2 bg-rust text-bone text-[10px] font-bold tracking-[0.14em] uppercase active:bg-[#a84326] transition-colors"
           >
-            {hasVariants ? 'Choose Options' : 'Add to Bag'}
+            {hasVariants ? 'Choose Options' : 'Add to Cart'}
           </button>
         )}
       </div>

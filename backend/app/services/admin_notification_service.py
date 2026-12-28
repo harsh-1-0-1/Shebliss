@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.db.models import AdminNotification, Order, OrderItem
-from app.services.settings_service import LOW_STOCK_THRESHOLD
+from app.services import settings_service, stock_alert_service
 
 
 async def create(
@@ -43,13 +43,15 @@ async def notify_new_order(db: AsyncSession, order_id: int) -> None:
         f"/admin/orders/{order.id}",
     )
 
+    threshold = await settings_service.low_stock_threshold(db)
     seen: set[int] = set()
     for item in order.items:
         product = item.product
         if not product or product.id in seen or not product.is_active:
             continue
         seen.add(product.id)
-        if product.stock_qty > LOW_STOCK_THRESHOLD:
+        levels = stock_alert_service.low_levels(product, threshold)
+        if not levels:
             continue
         link = f"/admin/products?low_stock=1&product={product.id}"
         existing = await db.execute(
@@ -61,8 +63,14 @@ async def notify_new_order(db: AsyncSession, order_id: int) -> None:
         )
         if existing.first():
             continue
-        label = "Out of stock" if product.stock_qty <= 0 else f"Low stock: {product.stock_qty} left"
-        await create(db, "low_stock", f"{label} · {product.name}", None, link)
+        if product.stock_qty <= 0:
+            label = "Out of stock"
+        elif product.stock_qty <= threshold:
+            label = f"Low stock: {product.stock_qty} left"
+        else:
+            label = "Low stock on some options"
+        body = ", ".join(f"{lv.variant}: {lv.qty} left" for lv in levels if lv.variant) or None
+        await create(db, "low_stock", f"{label} · {product.name}", body, link)
 
 
 async def list_notifications(

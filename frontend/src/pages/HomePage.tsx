@@ -14,7 +14,7 @@ import BlogSection from '@/components/home/BlogSection';
 
 export default function HomePage() {
   return (
-    <div style={{ backgroundColor: '#F9F8F6' }}>
+    <div className="-mb-12 sm:-mb-20" style={{ backgroundColor: '#F9F8F6' }}>
       <title>Artificial Jewellery Online | Shebliss</title>
       {/* Category bubbles — above the hero on all breakpoints */}
       <MobileCategoryNav />

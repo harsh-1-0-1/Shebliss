@@ -16,9 +16,16 @@ export const ORDER_STATUS_COLORS: Record<string, string> = {
   cancelled: 'bg-red-100 text-red-800 border-red-200',
 };
 
+export function advanceDue(order: Order): boolean {
+  return (order.advance_amount ?? 0) > (order.advance_paid_amount ?? 0);
+}
+
 export function paymentLabel(order: Order): string {
   if (order.payment_method === 'cod') {
     if (order.payment_status === 'paid') return 'COD collected';
+    if (order.payment_status === 'refunded' || order.payment_status === 'partially_refunded') return order.payment_status.replace('_', ' ');
+    if (advanceDue(order)) return 'COD advance due';
+    if ((order.advance_paid_amount ?? 0) > 0) return 'COD advance paid';
     return 'COD pending';
   }
   return order.payment_status.replace('_', ' ');
@@ -30,6 +37,10 @@ export function paymentBadgeClass(order: Order): string {
   if (order.payment_status === 'failed') return 'bg-red-50 text-red-700 border-red-200';
   if (order.payment_method === 'cod') return 'bg-orange-50 text-orange-700 border-orange-200';
   return 'bg-amber-50 text-amber-700 border-amber-200';
+}
+
+export function cashDueOnDelivery(order: Order): number {
+  return Math.max(0, Math.round((order.total_amount - (order.advance_paid_amount ?? 0)) * 100) / 100);
 }
 
 export function customerName(order: Order): string {

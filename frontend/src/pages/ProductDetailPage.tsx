@@ -530,11 +530,24 @@ export default function ProductDetailPage() {
     isInitialized.current = false;
   }, [slug]);
 
-  // Signal the floating-element store so the WhatsApp bubble clears the sticky CTA bar.
+  const [mobileCtaEl, setMobileCtaEl] = useState<HTMLDivElement | null>(null);
+  const [mobileCtaInView, setMobileCtaInView] = useState(false);
+
   useEffect(() => {
-    setPdpBarVisible(true);
+    if (!mobileCtaEl) return;
+    const observer = new IntersectionObserver(([entry]) => setMobileCtaInView(entry.isIntersecting), {
+      rootMargin: '0px 0px -120px 0px',
+    });
+    observer.observe(mobileCtaEl);
+    return () => observer.disconnect();
+  }, [mobileCtaEl]);
+
+  const showStickyBar = !!mobileCtaEl && !mobileCtaInView;
+
+  useEffect(() => {
+    setPdpBarVisible(showStickyBar);
     return () => setPdpBarVisible(false);
-  }, [setPdpBarVisible]);
+  }, [showStickyBar, setPdpBarVisible]);
 
   // Auto-select the first in-stock combo row when the product loads (per-combination stock).
   // The row's combo_key dictates each group's selection, so groups are always consistent
@@ -854,7 +867,7 @@ export default function ProductDetailPage() {
             )}
 
             {!isUnavailable && (
-              <div className="md:hidden space-y-3 pt-1">
+              <div ref={setMobileCtaEl} className="md:hidden space-y-3 pt-1">
                 <div className="inline-flex items-center border border-gray-200 rounded-none bg-white">
                   <button onClick={() => setQty(Math.max(1, qty - 1))} className="px-4 py-3 touch-target">
                     <Minus size={14} />
@@ -925,7 +938,7 @@ export default function ProductDetailPage() {
       </div>
 
       {/* Mobile sticky CTA bar — above BottomNav */}
-      {!isUnavailable && product && (
+      {!isUnavailable && product && showStickyBar && (
         <div className="md:hidden fixed bottom-[64px] left-0 right-0 z-40 border-t border-card bg-bone/95 backdrop-blur-sm px-4 py-3 flex items-center gap-3">
           <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold text-espresso truncate">{product.name}</p>
@@ -941,7 +954,7 @@ export default function ProductDetailPage() {
             className="shrink-0 px-5 py-2.5 text-xs font-bold uppercase tracking-[0.12em] text-bone bg-rust hover:opacity-90 transition active:scale-[0.99] flex items-center gap-2"
           >
             <ShoppingBag size={15} strokeWidth={1.5} />
-            Add to Bag
+            Add to Cart
           </button>
         </div>
       )}

@@ -239,10 +239,23 @@ export interface Address {
   phone: string;
   line1: string;
   line2: string | null;
+  landmark?: string | null;
   city: string;
   state: string;
   pincode: string;
+  alt_phone?: string | null;
+  address_type?: 'home' | 'work' | 'other' | null;
   is_default: boolean;
+}
+
+export interface CheckoutDetails {
+  is_gift?: boolean;
+  gift_message?: string;
+  hide_prices?: boolean;
+  delivery_instructions?: string;
+  gstin?: string;
+  business_name?: string;
+  whatsapp_updates?: boolean;
 }
 
 export interface OrderItem {
@@ -286,6 +299,10 @@ export interface Order {
   reminder_sent_at?: string | null;
   archived_at?: string | null;
   shipping_amount?: number;
+  payment_discount_amount?: number;
+  advance_amount?: number;
+  advance_paid_amount?: number;
+  checkout_details?: CheckoutDetails | null;
   user: OrderUser | null;
   address: Address | null;
   items: OrderItem[];
@@ -394,6 +411,7 @@ export interface Banner {
   cta_text?: string;
   cta_link?: string;
   image_url?: string;
+  image_url_mobile?: string | null;
   badge_text?: string;
   bg_color: string;
   text_color: string;

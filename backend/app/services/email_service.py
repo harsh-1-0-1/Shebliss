@@ -592,51 +592,49 @@ For help, reply to this email with Order #{order.id}.
         logger.info("Order status email ({}) sent for order {}.", new_status, order.id)
 
 
-async def send_low_stock_alert(db: AsyncSession, order_id: int) -> None:
-    if not _smtp_configured() or not settings.ADMIN_ORDER_EMAIL.strip():
-        return
-    store_settings = await settings_service.get_or_create_settings(db)
-    if not store_settings.notify_low_stock:
-        return
+def smtp_configured() -> bool:
+    return _smtp_configured()
 
-    order = await _load_order(db, order_id)
-    if not order:
-        return
 
-    threshold = settings_service.LOW_STOCK_THRESHOLD
-    low: dict[int, tuple[str, int]] = {}
-    for item in order.items:
-        product = item.product
-        if product and product.is_active and product.stock_qty <= threshold:
-            low[product.id] = (product.name, product.stock_qty)
-    if not low:
-        return
-
-    lines = [f"- {name}: {qty} left" for name, qty in low.values()]
-    text_body = "These products are running low after order #{}:\n\n{}\n".format(order.id, "\n".join(lines))
-    rows = "".join(
-        f"<tr><td style=\"padding:8px;border-top:1px solid #e5e7eb;\">{html.escape(name)}</td>"
-        f"<td style=\"padding:8px;border-top:1px solid #e5e7eb;text-align:right;\">{qty}</td></tr>"
-        for name, qty in low.values()
+async def send_low_stock_email(recipients: list[str], heading: str, rows: list[tuple[str, str, int]]) -> None:
+    text_lines = [f"- {name}{f' ({variant})' if variant else ''}: {qty} left" for name, variant, qty in rows]
+    text_body = f"{heading}\n\n" + "\n".join(text_lines) + "\n\nRestock these from the admin panel (Products > Inventory).\n"
+    cell = "padding:10px 12px;border-top:1px solid #e5e7eb;"
+    html_rows = "".join(
+        "<tr>"
+        f"<td style=\"{cell}\">{html.escape(name)}</td>"
+        f"<td style=\"{cell}color:#6b7280;\">{html.escape(variant) or '&mdash;'}</td>"
+        f"<td style=\"{cell}text-align:right;font-weight:700;color:{'#b91c1c' if qty <= 0 else '#b45309'};\">"
+        f"{'Out of stock' if qty <= 0 else f'{qty} left'}</td>"
+        "</tr>"
+        for name, variant, qty in rows
     )
-    html_body = (
-        "<!doctype html><html><body style=\"font-family:Arial,sans-serif;color:#111827;\">"
-        f"<h2>Low stock after order #{order.id}</h2>"
-        f"<table style=\"border-collapse:collapse;min-width:320px;\"><tr><th style=\"text-align:left;padding:8px;\">Product</th>"
-        f"<th style=\"text-align:right;padding:8px;\">Stock left</th></tr>{rows}</table>"
-        "</body></html>"
-    )
-    try:
-        await asyncio.to_thread(
-            _send_email_sync,
-            settings.ADMIN_ORDER_EMAIL,
-            f"Low stock alert: {len(low)} product(s)",
-            text_body,
-            html_body,
-        )
-    except Exception as exc:
-        logger.error("Low stock alert failed for order {}: {}", order.id, exc)
-
+    html_body = f"""<!doctype html>
+<html>
+  <body style="margin:0;background:#f6f7f4;font-family:Arial,sans-serif;color:#111827;">
+    <div style="max-width:680px;margin:0 auto;padding:24px;">
+      <div style="background:#0e4d3a;color:#ffffff;padding:20px 22px;border-radius:10px 10px 0 0;">
+        <div style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#d8f3dc;">{html.escape(settings.APP_NAME)}</div>
+        <h1 style="margin:8px 0 0;font-size:20px;">Low stock alert</h1>
+      </div>
+      <div style="background:#ffffff;padding:22px;border:1px solid #e5e7eb;border-top:0;border-radius:0 0 10px 10px;">
+        <p style="font-size:15px;margin:0 0 14px;">{html.escape(heading)}</p>
+        <table style="border-collapse:collapse;width:100%;font-size:14px;">
+          <tr>
+            <th style="text-align:left;padding:8px 12px;">Product</th>
+            <th style="text-align:left;padding:8px 12px;">Colour / size</th>
+            <th style="text-align:right;padding:8px 12px;">Stock</th>
+          </tr>
+          {html_rows}
+        </table>
+        <p style="margin-top:18px;color:#6b7280;font-size:13px;">Restock these from the admin panel (Products &gt; Inventory).</p>
+      </div>
+    </div>
+  </body>
+</html>"""
+    subject = f"Low stock alert: {len(rows)} item(s) running low"
+    for to_email in recipients:
+        await asyncio.to_thread(_send_email_sync, to_email, subject, text_body, html_body)
 
 
 def _reminder_html(name: str, items: list[tuple[str, int]], link: str) -> str:

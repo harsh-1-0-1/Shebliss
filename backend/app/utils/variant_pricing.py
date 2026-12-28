@@ -6,6 +6,8 @@ Never trust client-provided prices - always re-calculate server-side.
 
 from typing import Dict, List, Optional
 
+from sqlalchemy.orm.attributes import flag_modified
+
 from app.db.models import Product
 
 STOCK_MAP_MISSING = "STOCK_MAP_MISSING"
@@ -260,3 +262,53 @@ def calculate_profit_margin(price: float | None, cost: float | None) -> tuple[Op
         return None, None
     profit = round(price - cost, 2)
     return profit, round(profit / price * 100, 1)
+
+
+def _is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def option_ids_from_selection(selected_options) -> list[str]:
+    if isinstance(selected_options, dict):
+        ids = selected_options.get("option_ids")
+        return [str(i) for i in ids] if isinstance(ids, list) else []
+    if isinstance(selected_options, list):
+        return [str(i) for i in selected_options]
+    return []
+
+
+def unit_cost_for(product: Product, option_ids: List[str] | None = None) -> Optional[float]:
+    groups = (product.variants or {}).get("variant_groups") or []
+    if groups and option_ids:
+        options = {opt.get("id"): opt for group in groups for opt in group.get("options", [])}
+        costs = [options.get(opt_id, {}).get("cost") for opt_id in option_ids]
+        if costs and all(_is_number(c) for c in costs):
+            return round(sum(float(c) for c in costs), 2)
+    return float(product.cost_price) if product.cost_price is not None else None
+
+
+def unit_price_for(product: Product, option_ids: List[str] | None = None) -> float:
+    groups = (product.variants or {}).get("variant_groups") or []
+    if groups and option_ids:
+        options = {opt.get("id"): opt for group in groups for opt in group.get("options", [])}
+        prices = [options.get(opt_id, {}).get("price") for opt_id in option_ids]
+        total = sum(float(p) for p in prices if _is_number(p))
+        if total > 0:
+            return round(total, 2)
+    return float(product.price or 0)
+
+
+def adjust_combo_stock(product: Product, option_ids: List[str], delta: int) -> bool:
+    variants = product.variants or {}
+    stock_map = variants.get("stock_map")
+    groups = variants.get("variant_groups") or []
+    if not isinstance(stock_map, dict) or not groups:
+        return False
+    combo_key = build_combo_key(groups, option_ids)
+    if combo_key is None or combo_key not in stock_map:
+        return False
+    stock_map[combo_key] = max(0, int(stock_map.get(combo_key) or 0) + delta)
+    product.variants = variants
+    flag_modified(product, "variants")
+    product.stock_qty = sum(int(v or 0) for v in stock_map.values())
+    return True

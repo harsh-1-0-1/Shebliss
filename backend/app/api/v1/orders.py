@@ -10,8 +10,11 @@ from app.schemas.order import CheckoutRequest, CheckoutResponse, DirectCheckoutR
 from app.services import (
     address_service,
     admin_notification_service,
+    delivery_area_service,
     email_service,
     order_service,
+    settings_service,
+    stock_alert_service,
     whatsapp_service,
 )
 
@@ -32,7 +35,7 @@ async def _send_cod_order_notifications(db: AsyncSession, order_id: int) -> None
     except Exception as exc:
         logger.exception("COD order email failed for order {}: {}", order_id, exc)
     try:
-        await email_service.send_low_stock_alert(db, order_id)
+        await stock_alert_service.send_for_order(db, order_id)
     except Exception as exc:
         logger.exception("Low stock alert failed for order {}: {}", order_id, exc)
 
@@ -47,6 +50,16 @@ async def _buyer_details(db: AsyncSession, checkout_user: CheckoutUser, address_
     return address.full_name, address.phone
 
 
+async def _ensure_deliverable(db: AsyncSession, checkout_user: CheckoutUser, address_id: int) -> None:
+    address = await address_service.get_address(db, address_id, checkout_user.user.id)
+    if not address:
+        raise HTTPException(status_code=400, detail="Address not found")
+    store = await settings_service.get_or_create_settings(db)
+    region = delivery_area_service.blocked_region(address.state, address.pincode, store.blocked_states)
+    if region:
+        raise HTTPException(status_code=400, detail=delivery_area_service.not_available_message(region))
+
+
 @router.post("/checkout", response_model=CheckoutResponse, status_code=201)
 async def checkout(
     body: CheckoutRequest,
@@ -54,7 +67,9 @@ async def checkout(
     db: AsyncSession = Depends(get_db),
 ):
     full_name, phone = await _buyer_details(db, checkout_user, body.address_id)
+    await _ensure_deliverable(db, checkout_user, body.address_id)
     try:
+        policy_required = await settings_service.ensure_return_policy_accepted(db, body.accepted_return_policy)
         order, razorpay_data = await order_service.checkout(
             db,
             user_id=checkout_user.user.id,
@@ -68,7 +83,10 @@ async def checkout(
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    if body.payment_method == "cod":
+    order_service.apply_checkout_details(order, body.details)
+    if policy_required:
+        settings_service.record_return_policy_acceptance(db, order.id)
+    if body.payment_method == "cod" and order.advance_amount <= 0:
         await db.commit()
         await _send_cod_order_notifications(db, order.id)
     return CheckoutResponse(order_id=order.id, razorpay_order_data=razorpay_data)
@@ -81,7 +99,9 @@ async def direct_checkout(
     db: AsyncSession = Depends(get_db),
 ):
     full_name, phone = await _buyer_details(db, checkout_user, body.address_id)
+    await _ensure_deliverable(db, checkout_user, body.address_id)
     try:
+        policy_required = await settings_service.ensure_return_policy_accepted(db, body.accepted_return_policy)
         order, razorpay_data = await order_service.direct_checkout(
             db,
             user_id=checkout_user.user.id,
@@ -95,7 +115,10 @@ async def direct_checkout(
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    if body.payment_method == "cod":
+    order_service.apply_checkout_details(order, body.details)
+    if policy_required:
+        settings_service.record_return_policy_acceptance(db, order.id)
+    if body.payment_method == "cod" and order.advance_amount <= 0:
         await db.commit()
         await _send_cod_order_notifications(db, order.id)
     return CheckoutResponse(order_id=order.id, razorpay_order_data=razorpay_data)

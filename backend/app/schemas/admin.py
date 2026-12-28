@@ -49,9 +49,15 @@ class DashboardResponse(BaseModel):
 
 class ProductBulkAction(BaseModel):
     ids: list[int] = Field(min_length=1, max_length=500)
-    action: Literal["hide", "restore", "delete", "set_category", "adjust_stock"]
+    action: Literal["hide", "restore", "delete", "set_category", "add_category", "remove_category", "adjust_stock"]
     category_id: int | None = None
+    from_category_id: int | None = None
     stock_delta: int | None = Field(default=None, ge=-100000, le=100000)
+
+
+class ProductIdList(BaseModel):
+    ids: list[int]
+    total: int
 
 
 class ProductBulkResult(BaseModel):
@@ -96,6 +102,46 @@ class StockUpdateResult(BaseModel):
     variants: list[InventoryVariant]
 
 
+class MissingCostItem(BaseModel):
+    id: int
+    name: str
+    units: int
+
+
+class InventoryValueResponse(BaseModel):
+    units: int
+    products_in_stock: int
+    hidden_units: int
+    cost_value: float
+    retail_value: float
+    potential_profit: float
+    missing_cost_products: int
+    missing_cost_units: int
+    missing_cost_retail_value: float
+    missing_cost_items: list[MissingCostItem]
+
+
+class MonthlyProfitRow(BaseModel):
+    month: str
+    orders: int
+    items: int
+    order_total: float
+    shipping: float
+    refunds: float
+    net_sales: float
+    cost_of_goods: float
+    profit: float
+    margin_pct: float | None
+    costed_sales: float
+    items_missing_cost: int
+    refunded_orders: int
+
+
+class MonthlyProfitResponse(BaseModel):
+    months: list[MonthlyProfitRow]
+    totals: MonthlyProfitRow
+
+
 class AdminReview(BaseModel):
     id: int
     product_id: int
@@ -137,9 +183,12 @@ class CustomerAddress(BaseModel):
     phone: str | None = None
     line1: str | None = None
     line2: str | None = None
+    landmark: str | None = None
     city: str | None = None
     state: str | None = None
     pincode: str | None = None
+    alt_phone: str | None = None
+    address_type: str | None = None
     is_default: bool = False
 
     model_config = {"from_attributes": True}

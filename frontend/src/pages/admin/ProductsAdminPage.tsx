@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useForm, useFieldArray, useWatch } from 'react-hook-form';
 import type { Resolver } from 'react-hook-form';
@@ -19,12 +19,13 @@ import {
   RotateCcw,
   EyeOff,
   Download,
-  Boxes
+  Boxes,
+  FolderInput
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useProduct, useProductRaw } from '@/hooks/useProducts';
-import { useCategories } from '@/hooks/useCategories';
-import { downloadCsv, useAdminProducts, useBulkProducts, useDeleteProduct, useSetProductActive } from '@/hooks/useAdmin';
+import { useCategoriesAdmin } from '@/hooks/useCategories';
+import { downloadCsv, fetchMatchingProductIds, useAdminProducts, useBulkProducts, useDeleteProduct, useSetProductActive } from '@/hooks/useAdmin';
 import type { ProductBulkActionName } from '@/hooks/useAdmin';
 import api from '@/lib/api';
 import { getApiErrorDetail } from '@/lib/apiError';
@@ -34,9 +35,26 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
 import BulkImportModal from '@/components/admin/BulkImportModal';
 import { calcProfitMargin, formatInr } from '@/lib/margin';
-import type { FAQItem, Product, ProductListResponse, ProductVariants, VariantGroup, VariantOption } from '@/types';
+import type { Category, FAQItem, Product, ProductListResponse, ProductVariants, VariantGroup, VariantOption } from '@/types';
 
 type ProductFormData = z.infer<typeof productSchema>;
+
+type CategoryOption = Category & { label: string };
+
+function flattenCategories(tree: Category[] | undefined, depth = 0): CategoryOption[] {
+  return (tree ?? []).flatMap((c) => [
+    { ...c, label: `${depth ? `${'— '.repeat(depth)}` : ''}${c.name}${c.is_active ? '' : ' (hidden)'}` },
+    ...flattenCategories(c.children, depth + 1),
+  ]);
+}
+
+type CategoryMode = 'set_category' | 'add_category' | 'remove_category';
+
+const CATEGORY_MODES: { value: CategoryMode; label: string; hint: string }[] = [
+  { value: 'set_category', label: 'Move to', hint: 'Becomes the main category. Extra "Also show in" categories are kept.' },
+  { value: 'add_category', label: 'Also show in', hint: 'Adds an extra category. The main category stays the same.' },
+  { value: 'remove_category', label: 'Remove from', hint: 'Removes an extra category. To change the main one, use Move to.' },
+];
 
 // ─── Flexible Variant Draft Types ──────────────────────────────────────────
 // ⚠️ image_keys = relative storage keys sent to backend. image_urls = preview only.
@@ -68,6 +86,20 @@ function emptyOption(): VariantOptionDraft {
 
 function emptyGroup(): VariantGroupDraft {
   return { id: genId('vg'), label: '', always_show_options: false, options: [emptyOption()] };
+}
+
+const BANGLE_SIZES = ['2.2', '2.4', '2.6', '2.8', '2.10'];
+const RING_SIZES = ['6', '7', '8', '9', '10', 'Adjustable'];
+
+type VariantPreset = 'colour' | 'bangle' | 'ring';
+
+function presetGroup(preset: VariantPreset, optionPrice: number): VariantGroupDraft {
+  const option = (name: string): VariantOptionDraft => ({ ...emptyOption(), name, price: optionPrice });
+  if (preset === 'colour') {
+    return { id: genId('vg'), label: 'Select Colour', always_show_options: false, options: [option('')] };
+  }
+  const sizes = preset === 'bangle' ? BANGLE_SIZES : RING_SIZES;
+  return { id: genId('vg'), label: 'Select Size', always_show_options: true, options: sizes.map(option) };
 }
 
 function splitTips(text: string): string[] {
@@ -144,9 +176,9 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
   const { data: freshProduct, isLoading: isLoadingProduct } = useProduct(editProduct?.slug ?? '');
   // useProductRaw (admin endpoint, raw relative keys) — used to seed image key state for edit
   const { data: rawProduct } = useProductRaw(isEdit ? (editProduct?.id ?? null) : null);
-  const { data: categories } = useCategories();
+  const { data: categories } = useCategoriesAdmin();
   const qc = useQueryClient();
-  const allCats = categories?.flatMap((c) => [c, ...(c.children ?? [])]) ?? [];
+  const allCats = flattenCategories(categories);
   const [submitting, setSubmitting] = useState(false);
   const [variantError, setVariantError] = useState<string | null>(null);
   const [formInitialized, setFormInitialized] = useState(!isEdit);
@@ -158,7 +190,7 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
     images: false,
     faqs: false,
     tips: false,
-    variants: false,
+    variants: true,
     seo: false,
   });
 
@@ -808,7 +840,7 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
                       <option value="">Select Category</option>
                       {allCats.map((c) => (
                         <option key={c.id} value={c.id}>
-                          {c.parent_id ? `↳ ${c.name}` : c.name}
+                          {c.label}
                         </option>
                       ))}
                     </select>
@@ -850,7 +882,7 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
                                 )
                               }
                             />
-                            {c.parent_id ? `↳ ${c.name}` : c.name}
+                            {c.label}
                           </label>
                         );
                       })}
@@ -920,7 +952,7 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
                     <p className="text-[12px] text-gray-400 mt-1">
                       {hasVariants
                         ? 'Stock is managed per variant combination below.'
-                        : 'Total units available for this product.'}
+                        : 'Total units available. Has colours or sizes? Add them in Colours & Sizes below.'}
                     </p>
                     {errors.stock_qty && <p className="text-xs text-red-500 mt-1">{errors.stock_qty.message}</p>}
                   </div>
@@ -958,241 +990,20 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
             )}
           </div>
 
-          {/* Section 3: Images */}
-          <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-            <button
-              type="button"
-              onClick={() => toggleSection('images')}
-              className="w-full flex items-center justify-between px-5 py-4 font-semibold text-sm text-gray-800 hover:bg-gray-50 text-left"
-            >
-              <span className="flex items-center gap-2">🖼️ <span>Images & Gallery</span></span>
-              {openSections.images ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-            </button>
-            {openSections.images && (
-              <div className="p-5 border-t border-gray-100 space-y-4 bg-white">
-                
-                <div>
-                  <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Upload Images (Files)</label>
-                  <p className="text-[11px] text-red-600 font-semibold mb-2">
-                    Recommended size: 1200x1200px square. Keep jewellery centered with padding so it looks good in product cards, desktop gallery, and mobile gallery.
-                  </p>
-                  <div className="border-2 border-dashed border-gray-200 hover:border-primary/50 rounded-xl p-6 text-center transition-colors cursor-pointer relative">
-                    <input
-                      type="file"
-                      multiple
-                      accept="image/*"
-                      onChange={handleFileChange}
-                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                    />
-                    <Upload size={28} className="mx-auto text-gray-400 mb-2" />
-                    <p className="text-xs font-medium text-gray-700">Click or drag images here to upload</p>
-                    <p className="text-[11px] text-gray-400 mt-1">Supports JPG, PNG, WEBP. Max 5MB per file.</p>
-                  </div>
-
-                  {filePreviews.length > 0 && (
-                    <div className="grid grid-cols-4 gap-3 mt-4">
-                      {filePreviews.map((preview, idx) => (
-                        <div key={idx} className="relative aspect-square border rounded-lg overflow-hidden group">
-                          <img src={preview} alt="Upload preview" className="w-full h-full object-cover" />
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveFile(idx)}
-                            className="absolute top-1 right-1 p-1 bg-red-500 text-white rounded-full hover:bg-red-600 shadow transition opacity-90"
-                          >
-                            <X size={12} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-
-                {/* Manage URLs for both New and Existing */}
-                <div>
-                  <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Image URLs List</label>
-                  <div className="flex gap-2">
-                    <input
-                      type="url"
-                      value={newImageUrl}
-                      onChange={(e) => setNewImageUrl(e.target.value)}
-                      placeholder="Paste image web address (https://...)"
-                      className="flex-1 px-3 py-2 border rounded-lg text-sm focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleAddImageUrl}
-                      className="px-4 py-2 bg-primary text-white rounded-lg text-sm hover:bg-primary/95 transition font-semibold"
-                    >
-                      Add URL
-                    </button>
-                  </div>
-                  <p className="text-[12px] text-gray-400 mt-1">You can also paste links from Unsplash, ImageKit, or external hosting.</p>
-
-                  {productImages.length > 0 && (
-                    <div className="grid grid-cols-4 gap-3 mt-4">
-                      {productImages.map((url, idx) => (
-                        <div key={idx} className="relative aspect-square border rounded-lg overflow-hidden group bg-gray-50">
-                          <OptimizedImage widths={[400]} sizes="(min-width: 768px) 120px, 25vw" src={url} alt="Gallery" className="w-full h-full object-cover" />
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveImageUrl(idx)}
-                            className="absolute top-1 right-1 p-1 bg-red-500 text-white rounded-full hover:bg-red-600 shadow transition opacity-90"
-                          >
-                            <X size={12} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {productImages.length === 0 && !filePreviews.length && (
-                    <p className="text-xs text-gray-400 italic text-center py-4 border rounded-xl bg-gray-50/50 mt-4">No images added yet.</p>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Section 4: FAQs */}
-          <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-            <button
-              type="button"
-              onClick={() => toggleSection('faqs')}
-              className="w-full flex items-center justify-between px-5 py-4 font-semibold text-sm text-gray-800 hover:bg-gray-50 text-left"
-            >
-              <span className="flex items-center gap-2">❓ <span>FAQs</span></span>
-              {openSections.faqs ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-            </button>
-            {openSections.faqs && (
-              <div className="p-5 border-t border-gray-100 space-y-4 bg-white">
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <div>
-                      <label className="text-xs font-semibold text-gray-700 block">Product FAQs</label>
-                      <p className="text-[12px] text-gray-400">Questions & answers shown on the product page. Leave empty to show default FAQs.</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setFaqItems(prev => [...prev, { ...DEFAULT_FAQ }])}
-                      className="px-2.5 py-1 text-xs text-primary font-medium hover:bg-primary-light/10 border border-primary/20 rounded transition"
-                    >
-                      + Add FAQ
-                    </button>
-                  </div>
-                  <div className="space-y-3">
-                    {faqItems.map((item, index) => (
-                      <div key={index} className="rounded-xl border border-gray-200 p-3 bg-gray-50/40 space-y-2">
-                        <div className="flex items-start gap-2">
-                          <div className="flex-1 space-y-1.5">
-                            <input
-                              value={item.question}
-                              onChange={(e) => setFaqItems(prev => prev.map((f, i) => i === index ? { ...f, question: e.target.value } : f))}
-                              placeholder="Question (e.g. Does this come in a gift box?)"
-                              className="w-full px-2.5 py-1.5 text-xs border rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-primary"
-                            />
-                            <textarea
-                              value={item.answer}
-                              onChange={(e) => setFaqItems(prev => prev.map((f, i) => i === index ? { ...f, answer: e.target.value } : f))}
-                              placeholder="Answer"
-                              rows={2}
-                              className="w-full px-2.5 py-1.5 text-xs border rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-primary resize-y"
-                            />
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setFaqItems(prev => prev.filter((_, i) => i !== index))}
-                            className="p-1.5 text-red-400 hover:bg-red-50 rounded-lg transition shrink-0 mt-0.5"
-                          >
-                            <X size={14} />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                    {faqItems.length === 0 && (
-                      <p className="text-xs text-gray-400 italic text-center py-2">No FAQs added yet. Default FAQs will be shown on the product page.</p>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Section 5: Care & styling tips */}
-          <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-            <button
-              type="button"
-              onClick={() => toggleSection('tips')}
-              className="w-full flex items-center justify-between px-5 py-4 font-semibold text-sm text-gray-800 hover:bg-gray-50 text-left"
-            >
-              <span className="flex items-center gap-2">✨ <span>Care, Shipping &amp; More Info</span></span>
-              {openSections.tips ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-            </button>
-            {openSections.tips && (
-              <div className="p-5 border-t border-gray-100 space-y-4 bg-white">
-                <div>
-                  <label className="text-xs font-semibold text-gray-700 mb-1 block">Care tips</label>
-                  <textarea
-                    value={careTipsText}
-                    onChange={(e) => setCareTipsText(e.target.value)}
-                    rows={4}
-                    placeholder={'Keep away from water and perfume\nStore in the pouch it came in'}
-                    className={inputClass}
-                  />
-                  <p className="text-[12px] text-gray-400 mt-1">One tip per line. Leave empty to show the standard jewellery care tips.</p>
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-gray-700 mb-1 block">Styling tips</label>
-                  <textarea
-                    value={stylingTipsText}
-                    onChange={(e) => setStylingTipsText(e.target.value)}
-                    rows={4}
-                    placeholder={'Pair with a silk saree for weddings\nLet it shine with a high neckline'}
-                    className={inputClass}
-                  />
-                  <p className="text-[12px] text-gray-400 mt-1">One tip per line. Leave empty to hide styling tips for this product.</p>
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-gray-700 mb-1 block">Shipping information</label>
-                  <textarea
-                    value={shippingInfo}
-                    onChange={(e) => setShippingInfo(e.target.value)}
-                    rows={4}
-                    maxLength={3000}
-                    placeholder={'Dispatched within 1 to 2 business days\nDelivered in 3 to 7 business days'}
-                    className={inputClass}
-                  />
-                  <p className="text-[12px] text-gray-400 mt-1">Each line becomes a point. Leave empty to show the standard shipping information.</p>
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-gray-700 mb-1 block">More information</label>
-                  <textarea
-                    value={moreInfo}
-                    onChange={(e) => setMoreInfo(e.target.value)}
-                    rows={4}
-                    maxLength={3000}
-                    placeholder={'Material: brass with gold-tone plating\nWeight: 18 g per pair\nClosure: push-back'}
-                    className={inputClass}
-                  />
-                  <p className="text-[12px] text-gray-400 mt-1">Materials, size, weight or anything else. Each line becomes a point. Leave empty to hide this dropdown.</p>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Section 6: Variants */}
+          {/* Section 3: Colours & Sizes */}
           <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
             <button
               type="button"
               onClick={() => toggleSection('variants')}
               className="w-full flex items-center justify-between px-5 py-4 font-semibold text-sm text-gray-800 hover:bg-gray-50 text-left"
             >
-              <span className="flex items-center gap-2">🎨 <span>Product Variants (Advanced)</span></span>
+              <span className="flex items-center gap-2">🎨 <span>Colours &amp; Sizes</span><span className="text-xs font-normal text-gray-400">colour swatches, bangle and ring sizes</span></span>
               {openSections.variants ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
             </button>
             {openSections.variants && (
               <div className="p-5 border-t border-gray-100 space-y-5 bg-white">
                 <div className="rounded-lg bg-green-50 border border-green-100 p-3 text-xs text-green-800 leading-relaxed">
-                  <strong>How variants work:</strong> Click &ldquo;+ Add Variant Type&rdquo;, type a label (e.g. &ldquo;Select Size&rdquo;, &ldquo;Select Packet Size&rdquo;), then add options with name and price. Stock is set per combination in the &ldquo;Variant Combinations&rdquo; table below — the only stock field that matters. Admin controls all labels — no category rules.
+                  <strong>How variants work:</strong> Use &ldquo;Add colours&rdquo;, &ldquo;Bangle sizes&rdquo; or &ldquo;Ring sizes&rdquo;, or &ldquo;+ Add Variant Type&rdquo; for anything else. The customer pays the <strong>sum</strong> of the selected options&rsquo; prices, so put the full price on one type (e.g. each colour = ₹699) and ₹0 on the others (e.g. sizes), or a small extra for bigger sizes. Stock is set per combination in the &ldquo;Variant Combinations&rdquo; table below — the only stock field that matters.
                 </div>
 
                 {variantError && (
@@ -1410,7 +1221,7 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
                         <button
                           type="button"
                           onClick={() => setVariantGroups(prev => prev.map(g => g.id !== group.id ? g : {
-                            ...g, options: [...g.options, emptyOption()],
+                            ...g, options: [...g.options, { ...emptyOption(), price: g.options[g.options.length - 1]?.price ?? 0 }],
                           }))}
                           className="w-full py-1.5 border border-dashed border-primary/30 rounded-lg text-xs text-primary font-medium hover:bg-green-50/50 hover:border-primary/50 transition"
                         >
@@ -1422,6 +1233,26 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
                 </div>
 
                 {/* Add Variant Type */}
+                <div className="flex flex-wrap gap-2">
+                  {([
+                    ['colour', 'Add colours'],
+                    ['bangle', 'Bangle sizes'],
+                    ['ring', 'Ring sizes'],
+                  ] as [VariantPreset, string][]).map(([preset, label]) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setVariantGroups(prev => [
+                        ...prev,
+                        presetGroup(preset, prev.length === 0 ? Number(watchedPrice) || 0 : 0),
+                      ])}
+                      className="px-3 py-2 rounded-lg border border-primary/30 bg-white text-xs font-semibold text-primary hover:bg-green-50 transition flex items-center gap-1.5"
+                    >
+                      <Plus size={13} />
+                      {label}
+                    </button>
+                  ))}
+                </div>
                 <button
                   type="button"
                   onClick={() => setVariantGroups(prev => [...prev, emptyGroup()])}
@@ -1464,6 +1295,38 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
                             Clear all combo images
                           </button>
                         )}
+                      </div>
+
+                      {comboRows.some((row) => comboPriceCost(row.key).price <= 0) && (
+                        <div className="rounded-lg bg-red-50 border border-red-200 p-2.5 flex gap-2 items-start text-xs text-red-800">
+                          <AlertTriangle size={13} className="shrink-0 mt-0.5" />
+                          <span>
+                            Some combinations cost ₹0. The customer pays the sum of the selected option prices, so give each colour (or each size) its price.
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600">
+                        <span>Set stock for every combination:</span>
+                        <input
+                          type="number"
+                          min={0}
+                          step={1}
+                          placeholder="e.g. 10"
+                          onKeyDown={(e) => {
+                            if (e.key !== 'Enter') return;
+                            e.preventDefault();
+                            const n = Math.max(0, Math.floor(Number(e.currentTarget.value)));
+                            if (!Number.isFinite(n)) return;
+                            setComboStock(prev => {
+                              const next = { ...prev };
+                              for (const row of comboRows) next[row.key] = n;
+                              return next;
+                            });
+                          }}
+                          className="w-24 rounded-lg border border-gray-300 px-2 py-1.5 text-sm text-gray-800 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/30"
+                        />
+                        <span className="text-gray-400">press Enter to apply</span>
                       </div>
 
                       {overCap && (
@@ -1616,6 +1479,227 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
             )}
           </div>
 
+          {/* Section 4: Images */}
+          <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => toggleSection('images')}
+              className="w-full flex items-center justify-between px-5 py-4 font-semibold text-sm text-gray-800 hover:bg-gray-50 text-left"
+            >
+              <span className="flex items-center gap-2">🖼️ <span>Images & Gallery</span></span>
+              {openSections.images ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            </button>
+            {openSections.images && (
+              <div className="p-5 border-t border-gray-100 space-y-4 bg-white">
+                
+                <div>
+                  <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Upload Images (Files)</label>
+                  <p className="text-[11px] text-red-600 font-semibold mb-2">
+                    Recommended size: 1200x1200px square. Keep jewellery centered with padding so it looks good in product cards, desktop gallery, and mobile gallery.
+                  </p>
+                  <div className="border-2 border-dashed border-gray-200 hover:border-primary/50 rounded-xl p-6 text-center transition-colors cursor-pointer relative">
+                    <input
+                      type="file"
+                      multiple
+                      accept="image/*"
+                      onChange={handleFileChange}
+                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                    />
+                    <Upload size={28} className="mx-auto text-gray-400 mb-2" />
+                    <p className="text-xs font-medium text-gray-700">Click or drag images here to upload</p>
+                    <p className="text-[11px] text-gray-400 mt-1">Supports JPG, PNG, WEBP. Max 5MB per file.</p>
+                  </div>
+
+                  {filePreviews.length > 0 && (
+                    <div className="grid grid-cols-4 gap-3 mt-4">
+                      {filePreviews.map((preview, idx) => (
+                        <div key={idx} className="relative aspect-square border rounded-lg overflow-hidden group">
+                          <img src={preview} alt="Upload preview" className="w-full h-full object-cover" />
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveFile(idx)}
+                            className="absolute top-1 right-1 p-1 bg-red-500 text-white rounded-full hover:bg-red-600 shadow transition opacity-90"
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+
+                {/* Manage URLs for both New and Existing */}
+                <div>
+                  <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Image URLs List</label>
+                  <div className="flex gap-2">
+                    <input
+                      type="url"
+                      value={newImageUrl}
+                      onChange={(e) => setNewImageUrl(e.target.value)}
+                      placeholder="Paste image web address (https://...)"
+                      className="flex-1 px-3 py-2 border rounded-lg text-sm focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddImageUrl}
+                      className="px-4 py-2 bg-primary text-white rounded-lg text-sm hover:bg-primary/95 transition font-semibold"
+                    >
+                      Add URL
+                    </button>
+                  </div>
+                  <p className="text-[12px] text-gray-400 mt-1">You can also paste links from Unsplash, ImageKit, or external hosting.</p>
+
+                  {productImages.length > 0 && (
+                    <div className="grid grid-cols-4 gap-3 mt-4">
+                      {productImages.map((url, idx) => (
+                        <div key={idx} className="relative aspect-square border rounded-lg overflow-hidden group bg-gray-50">
+                          <OptimizedImage widths={[400]} sizes="(min-width: 768px) 120px, 25vw" src={url} alt="Gallery" className="w-full h-full object-cover" />
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveImageUrl(idx)}
+                            className="absolute top-1 right-1 p-1 bg-red-500 text-white rounded-full hover:bg-red-600 shadow transition opacity-90"
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {productImages.length === 0 && !filePreviews.length && (
+                    <p className="text-xs text-gray-400 italic text-center py-4 border rounded-xl bg-gray-50/50 mt-4">No images added yet.</p>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Section 5: FAQs */}
+          <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => toggleSection('faqs')}
+              className="w-full flex items-center justify-between px-5 py-4 font-semibold text-sm text-gray-800 hover:bg-gray-50 text-left"
+            >
+              <span className="flex items-center gap-2">❓ <span>FAQs</span></span>
+              {openSections.faqs ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            </button>
+            {openSections.faqs && (
+              <div className="p-5 border-t border-gray-100 space-y-4 bg-white">
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <div>
+                      <label className="text-xs font-semibold text-gray-700 block">Product FAQs</label>
+                      <p className="text-[12px] text-gray-400">Questions & answers shown on the product page. Leave empty to show default FAQs.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFaqItems(prev => [...prev, { ...DEFAULT_FAQ }])}
+                      className="px-2.5 py-1 text-xs text-primary font-medium hover:bg-primary-light/10 border border-primary/20 rounded transition"
+                    >
+                      + Add FAQ
+                    </button>
+                  </div>
+                  <div className="space-y-3">
+                    {faqItems.map((item, index) => (
+                      <div key={index} className="rounded-xl border border-gray-200 p-3 bg-gray-50/40 space-y-2">
+                        <div className="flex items-start gap-2">
+                          <div className="flex-1 space-y-1.5">
+                            <input
+                              value={item.question}
+                              onChange={(e) => setFaqItems(prev => prev.map((f, i) => i === index ? { ...f, question: e.target.value } : f))}
+                              placeholder="Question (e.g. Does this come in a gift box?)"
+                              className="w-full px-2.5 py-1.5 text-xs border rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-primary"
+                            />
+                            <textarea
+                              value={item.answer}
+                              onChange={(e) => setFaqItems(prev => prev.map((f, i) => i === index ? { ...f, answer: e.target.value } : f))}
+                              placeholder="Answer"
+                              rows={2}
+                              className="w-full px-2.5 py-1.5 text-xs border rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-primary resize-y"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setFaqItems(prev => prev.filter((_, i) => i !== index))}
+                            className="p-1.5 text-red-400 hover:bg-red-50 rounded-lg transition shrink-0 mt-0.5"
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                    {faqItems.length === 0 && (
+                      <p className="text-xs text-gray-400 italic text-center py-2">No FAQs added yet. Default FAQs will be shown on the product page.</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Section 6: Care & styling tips */}
+          <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => toggleSection('tips')}
+              className="w-full flex items-center justify-between px-5 py-4 font-semibold text-sm text-gray-800 hover:bg-gray-50 text-left"
+            >
+              <span className="flex items-center gap-2">✨ <span>Care, Shipping &amp; More Info</span></span>
+              {openSections.tips ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            </button>
+            {openSections.tips && (
+              <div className="p-5 border-t border-gray-100 space-y-4 bg-white">
+                <div>
+                  <label className="text-xs font-semibold text-gray-700 mb-1 block">Care tips</label>
+                  <textarea
+                    value={careTipsText}
+                    onChange={(e) => setCareTipsText(e.target.value)}
+                    rows={4}
+                    placeholder={'Keep away from water and perfume\nStore in the pouch it came in'}
+                    className={inputClass}
+                  />
+                  <p className="text-[12px] text-gray-400 mt-1">One tip per line. Leave empty to show the standard jewellery care tips.</p>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-gray-700 mb-1 block">Styling tips</label>
+                  <textarea
+                    value={stylingTipsText}
+                    onChange={(e) => setStylingTipsText(e.target.value)}
+                    rows={4}
+                    placeholder={'Pair with a silk saree for weddings\nLet it shine with a high neckline'}
+                    className={inputClass}
+                  />
+                  <p className="text-[12px] text-gray-400 mt-1">One tip per line. Leave empty to hide styling tips for this product.</p>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-gray-700 mb-1 block">Shipping information</label>
+                  <textarea
+                    value={shippingInfo}
+                    onChange={(e) => setShippingInfo(e.target.value)}
+                    rows={4}
+                    maxLength={3000}
+                    placeholder={'Dispatched within 1 to 2 business days\nDelivered in 3 to 7 business days'}
+                    className={inputClass}
+                  />
+                  <p className="text-[12px] text-gray-400 mt-1">Each line becomes a point. Leave empty to show the standard shipping information.</p>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-gray-700 mb-1 block">More information</label>
+                  <textarea
+                    value={moreInfo}
+                    onChange={(e) => setMoreInfo(e.target.value)}
+                    rows={4}
+                    maxLength={3000}
+                    placeholder={'Material: brass with gold-tone plating\nWeight: 18 g per pair\nClosure: push-back'}
+                    className={inputClass}
+                  />
+                  <p className="text-[12px] text-gray-400 mt-1">Materials, size, weight or anything else. Each line becomes a point. Leave empty to hide this dropdown.</p>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Section 7: SEO & Visibility */}
           <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
             <button
@@ -1712,8 +1796,11 @@ export default function ProductsAdminPage() {
   
   const [activeTab, setActiveTab] = useState<'all' | 'active' | 'inactive' | 'low_stock'>(() => (searchParams.get('low_stock') ? 'low_stock' : 'all'));
 
+  const [categoryFilter, setCategoryFilter] = useState(() => searchParams.get('category') ?? '');
+
   const { data, isLoading } = useAdminProducts({
     search: search || undefined,
+    category_slug: categoryFilter || undefined,
     status: activeTab === 'active' || activeTab === 'inactive' ? activeTab : 'all',
     max_stock: activeTab === 'low_stock' ? 5 : undefined,
     page,
@@ -1722,15 +1809,21 @@ export default function ProductsAdminPage() {
   const deleteMutation = useDeleteProduct();
   const activeMutation = useSetProductActive();
   const bulkMutation = useBulkProducts();
-  const { data: categories } = useCategories();
+  const { data: categoryTree } = useCategoriesAdmin();
+  const categoryOptions = useMemo(() => flattenCategories(categoryTree), [categoryTree]);
+  const categoryById = useMemo(() => new Map(categoryOptions.map((c) => [c.id, c])), [categoryOptions]);
+  const filterCategory = categoryOptions.find((c) => c.slug === categoryFilter);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [bulkCategory, setBulkCategory] = useState('');
+  const [categoryMode, setCategoryMode] = useState<CategoryMode>('set_category');
+  const [selectingAll, setSelectingAll] = useState(false);
   const [deleting, setDeleting] = useState<number | null>(null);
   const [exporting, setExporting] = useState(false);
 
   const listFilters = {
     search: search || undefined,
-    status: activeTab === 'active' || activeTab === 'inactive' ? activeTab : 'all',
+    category_slug: categoryFilter || undefined,
+    status: activeTab === 'active' || activeTab === 'inactive' ? activeTab : ('all' as const),
     max_stock: activeTab === 'low_stock' ? 5 : undefined,
   };
 
@@ -1745,7 +1838,7 @@ export default function ProductsAdminPage() {
     }
   }
 
-  async function runBulk(action: ProductBulkActionName, extra: { category_id?: number; stock_delta?: number } = {}) {
+  async function runBulk(action: ProductBulkActionName, extra: { category_id?: number; from_category_id?: number; stock_delta?: number } = {}) {
     const ids = [...selected];
     if (!ids.length) return;
     if (action === 'hide' && !confirm(`Hide ${ids.length} product(s) from the store?`)) return;
@@ -1755,6 +1848,13 @@ export default function ProductsAdminPage() {
       const result = await bulkMutation.mutateAsync({ ids, action, ...extra });
       if (action === 'delete') {
         toast.success(`${result.updated.length} product(s) deleted`);
+      } else if (action === 'set_category' || action === 'add_category' || action === 'remove_category') {
+        const target = categoryById.get(extra.category_id ?? 0)?.name ?? 'category';
+        const verb = action === 'set_category' ? `moved to ${target}` : action === 'add_category' ? `now also in ${target}` : `removed from ${target}`;
+        const skipped = result.skipped.length
+          ? ` · ${result.skipped.length} skipped (${action === 'add_category' ? 'already there' : `${target} isn't an extra category on them`})`
+          : '';
+        toast.success(`${result.updated.length} product(s) ${verb}${skipped}`);
       } else {
         const skipped = result.skipped.length ? ` · ${result.skipped.length} skipped (stock is per variant, use Inventory)` : '';
         toast.success(`${result.updated.length} product(s) updated${skipped}`);
@@ -1766,6 +1866,38 @@ export default function ProductsAdminPage() {
     } finally {
       setDeleting(null);
     }
+  }
+
+  function handleBulkCategory() {
+    const categoryId = Number(bulkCategory);
+    if (!categoryId) return;
+    const target = categoryById.get(categoryId);
+    if (categoryMode === 'set_category' && target && !target.is_active) {
+      if (!confirm(`"${target.name}" is hidden, so these products won't show in any visible collection unless they have extra categories. Move anyway?`)) return;
+    }
+    runBulk(categoryMode, {
+      category_id: categoryId,
+      from_category_id: categoryMode === 'set_category' && filterCategory && filterCategory.id !== categoryId ? filterCategory.id : undefined,
+    });
+  }
+
+  async function selectAllMatching() {
+    setSelectingAll(true);
+    try {
+      const { ids, total } = await fetchMatchingProductIds(listFilters);
+      setSelected(new Set(ids));
+      if (total > ids.length) toast(`Selected the first ${ids.length} of ${total}. Run the action, then select again for the rest.`);
+    } catch (err) {
+      toast.error(getApiErrorDetail(err, 'Could not select all products'));
+    } finally {
+      setSelectingAll(false);
+    }
+  }
+
+  function changeCategoryFilter(slug: string) {
+    setCategoryFilter(slug);
+    setPage(1);
+    setSelected(new Set());
   }
 
   function handleBulkStock() {
@@ -1834,6 +1966,17 @@ export default function ProductsAdminPage() {
       displayedItems.forEach((p) => (allSelected ? next.delete(p.id) : next.add(p.id)));
       return next;
     });
+  }
+
+  function categoryCell(p: Product) {
+    const main = categoryById.get(p.category_id);
+    const extras = (p.additional_category_ids ?? []).map((id) => categoryById.get(id)?.name).filter(Boolean);
+    return (
+      <span title={extras.length ? `Also in: ${extras.join(', ')}` : undefined}>
+        <span className={main && !main.is_active ? 'text-amber-700' : ''}>{main?.name ?? '—'}</span>
+        {extras.length > 0 && <span className="text-gray-400"> +{extras.length} more</span>}
+      </span>
+    );
   }
 
   const getStockBadge = (qty: number) => {
@@ -1944,8 +2087,21 @@ export default function ProductsAdminPage() {
           </button>
         </div>
 
+        <div className="flex flex-col sm:flex-row gap-2 w-full md:w-auto">
+        <select
+          value={categoryFilter}
+          onChange={(e) => changeCategoryFilter(e.target.value)}
+          className="border rounded-lg px-2 py-2 text-xs bg-white w-full sm:w-48"
+          aria-label="Filter by category"
+        >
+          <option value="">All categories</option>
+          {categoryOptions.map((c) => (
+            <option key={c.id} value={c.slug}>{c.label}</option>
+          ))}
+        </select>
+
         {/* Search Input */}
-        <div className="relative w-full md:max-w-xs">
+        <div className="relative w-full md:w-64">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             placeholder="Search products..."
@@ -1954,7 +2110,18 @@ export default function ProductsAdminPage() {
             className="w-full pl-9 pr-4 py-2 text-xs border rounded-lg focus:outline-none focus:ring-1 focus:ring-primary-light"
           />
         </div>
+        </div>
       </div>
+
+      {selected.size === 0 && (
+        <p className="text-[12px] text-gray-500 flex items-center gap-1.5 px-1">
+          <FolderInput size={13} className="text-primary shrink-0" />
+          To move products to another category, pick the category they are in now, tick the products (or tick the top box to select all), then use Move to.
+          {displayedItems.length > 0 && (
+            <button onClick={toggleAll} className="sm:hidden ml-auto font-semibold text-primary shrink-0">Select all</button>
+          )}
+        </p>
+      )}
 
       {selected.size > 0 && (
         <div className="bg-white border border-primary/30 rounded-xl p-3 flex flex-wrap items-center gap-2 shadow-sm">
@@ -1971,29 +2138,50 @@ export default function ProductsAdminPage() {
           <button onClick={handleBulkStock} disabled={bulkMutation.isPending} className="px-3 py-1.5 border rounded-lg text-xs font-semibold hover:bg-gray-50">
             Adjust stock
           </button>
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1 border-l pl-2 ml-1">
+            <FolderInput size={14} className="text-primary" />
+            <select
+              value={categoryMode}
+              onChange={(e) => setCategoryMode(e.target.value as CategoryMode)}
+              className="border rounded-lg px-2 py-1.5 text-xs bg-white font-semibold"
+              aria-label="Category action"
+              title={CATEGORY_MODES.find((m) => m.value === categoryMode)?.hint}
+            >
+              {CATEGORY_MODES.map((m) => (
+                <option key={m.value} value={m.value}>{m.label}</option>
+              ))}
+            </select>
             <select
               value={bulkCategory}
               onChange={(e) => setBulkCategory(e.target.value)}
-              className="border rounded-lg px-2 py-1.5 text-xs bg-white"
-              aria-label="Move to category"
+              className="border rounded-lg px-2 py-1.5 text-xs bg-white max-w-[12rem]"
+              aria-label="Category"
             >
-              <option value="">Move to category…</option>
-              {(categories ?? []).map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
+              <option value="">Choose category…</option>
+              {categoryOptions.map((c) => (
+                <option key={c.id} value={c.id}>{c.label}</option>
               ))}
             </select>
             <button
-              onClick={() => runBulk('set_category', { category_id: Number(bulkCategory) })}
+              onClick={handleBulkCategory}
               disabled={!bulkCategory || bulkMutation.isPending}
-              className="px-3 py-1.5 border rounded-lg text-xs font-semibold hover:bg-gray-50 disabled:opacity-40"
+              className="px-3 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:opacity-90 disabled:opacity-40"
             >
-              Move
+              {bulkMutation.isPending ? 'Saving…' : 'Apply'}
             </button>
           </div>
           <button onClick={() => setSelected(new Set())} className="ml-auto text-xs text-gray-500 hover:text-gray-800">
             Clear
           </button>
+          <p className="basis-full text-[11px] text-gray-500">
+            {CATEGORY_MODES.find((m) => m.value === categoryMode)?.hint}
+            {categoryMode === 'set_category' && filterCategory ? ` They are also taken out of ${filterCategory.name}.` : ''}
+            {data && data.total > selected.size && allSelected && (
+              <button onClick={selectAllMatching} disabled={selectingAll} className="ml-2 font-semibold text-primary hover:underline disabled:opacity-50">
+                {selectingAll ? 'Selecting…' : `Select all ${data.total} products${filterCategory ? ` in ${filterCategory.name}` : ''}`}
+              </button>
+            )}
+          </p>
         </div>
       )}
 
@@ -2006,6 +2194,7 @@ export default function ProductsAdminPage() {
                 <input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label="Select all on this page" />
               </th>
               <th className="px-5 py-3.5 font-semibold text-xs">Product Details</th>
+              <th className="px-5 py-3.5 font-semibold text-xs">Category</th>
               <th className="px-5 py-3.5 font-semibold text-xs">Price</th>
               <th className="px-5 py-3.5 font-semibold text-xs">Inventory Status</th>
               <th className="px-5 py-3.5 font-semibold text-xs">Active on Site</th>
@@ -2014,10 +2203,10 @@ export default function ProductsAdminPage() {
           </thead>
           <tbody>
             {isLoading ? (
-              <tr><td colSpan={6} className="px-5 py-12 text-center text-gray-400">Loading products database...</td></tr>
+              <tr><td colSpan={7} className="px-5 py-12 text-center text-gray-400">Loading products database...</td></tr>
             ) : displayedItems.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-5 py-12 text-center text-gray-400">
+                <td colSpan={7} className="px-5 py-12 text-center text-gray-400">
                   {activeTab === 'low_stock' ? 'Excellent! No products are currently low in stock.' : 'No products found.'}
                 </td>
               </tr>
@@ -2045,6 +2234,9 @@ export default function ProductsAdminPage() {
                         )}
                       </div>
                     </div>
+                  </td>
+                  <td className="px-5 py-3 text-xs text-gray-700">
+                    {categoryCell(p)}
                   </td>
                   <td className="px-5 py-3">
                     <span className="font-medium text-gray-900">₹{p.price}</span>
@@ -2118,7 +2310,8 @@ export default function ProductsAdminPage() {
           </p>
         ) : (
           displayedItems.map((p) => (
-            <div key={p.id} className="bg-white rounded-xl border p-3 flex gap-3 shadow-sm">
+            <div key={p.id} className={`bg-white rounded-xl border p-3 flex gap-3 shadow-sm ${selected.has(p.id) ? 'border-primary/40 bg-primary/5' : ''}`}>
+              <input type="checkbox" checked={selected.has(p.id)} onChange={() => toggleSelected(p.id)} aria-label={`Select ${p.name}`} className="self-center" />
               <OptimizedImage
                 src={p.images?.[0] || PLACEHOLDER_IMAGE}
                 alt={p.name}
@@ -2128,6 +2321,7 @@ export default function ProductsAdminPage() {
               />
               <div className="flex-1 min-w-0">
                 <span className="font-semibold text-sm block truncate text-gray-900">{p.name}</span>
+                <p className="text-[11px] text-gray-500 truncate">{categoryCell(p)}</p>
                 <p className="text-xs font-semibold text-primary mt-0.5">
                   ₹{p.price}
                   {(() => {

@@ -102,7 +102,9 @@ async def create_banner(
     valid_from: Optional[str] = Form(None),
     valid_until: Optional[str] = Form(None),
     image_url_manual: Optional[str] = Form(None),
+    image_url_mobile_manual: Optional[str] = Form(None),
     image: Optional[UploadFile] = File(None),
+    image_mobile: Optional[UploadFile] = File(None),
     db: AsyncSession = Depends(get_db),
     _admin=Depends(require_staff_or_admin),
 ):
@@ -123,6 +125,9 @@ async def create_banner(
         is_active=is_active,
         image_url=extract_relative_key(image_url_manual) if image_url_manual else None,
         image_public_id=None,
+        image_url_mobile=(
+            extract_relative_key(image_url_mobile_manual) if image_url_mobile_manual else None
+        ),
         valid_from=datetime.fromisoformat(valid_from) if valid_from else None,
         valid_until=datetime.fromisoformat(valid_until) if valid_until else None,
     )
@@ -132,7 +137,11 @@ async def create_banner(
         key = await upload_image_file(image, folder="banners", entity_id=banner.id)
         banner.image_url = key
         banner.image_public_id = key
-        await db.flush()
+    if image_mobile and image_mobile.filename:
+        banner.image_url_mobile = await upload_image_file(
+            image_mobile, folder="banners", entity_id=banner.id
+        )
+    await db.flush()
     await db.refresh(banner)
     await _invalidate_banner_cache(placement)
     logger.info("Banner created id={} placement={}", banner.id, placement)
@@ -157,7 +166,9 @@ async def update_banner(
     valid_from: Optional[str] = Form(None),
     valid_until: Optional[str] = Form(None),
     image_url_manual: Optional[str] = Form(None),
+    image_url_mobile_manual: Optional[str] = Form(None),
     image: Optional[UploadFile] = File(None),
+    image_mobile: Optional[UploadFile] = File(None),
     db: AsyncSession = Depends(get_db),
     _admin=Depends(require_staff_or_admin),
 ):
@@ -187,6 +198,21 @@ async def update_banner(
             banner.image_public_id = None
         if old_key != banner.image_url:
             await delete_image_file(old_key)
+
+    if image_mobile and image_mobile.filename:
+        old_mobile = banner.image_url_mobile
+        banner.image_url_mobile = await upload_image_file(
+            image_mobile, folder="banners", entity_id=banner_id
+        )
+        if old_mobile != banner.image_url_mobile:
+            await delete_image_file(old_mobile)
+    elif image_url_mobile_manual is not None:
+        old_mobile = banner.image_url_mobile
+        banner.image_url_mobile = (
+            extract_relative_key(image_url_mobile_manual) if image_url_mobile_manual else None
+        )
+        if old_mobile != banner.image_url_mobile:
+            await delete_image_file(old_mobile)
 
     updatable = dict(
         title=title,
@@ -229,6 +255,7 @@ async def delete_banner(
     if not banner:
         raise HTTPException(404, "Banner not found")
     await delete_image_file(banner.image_public_id)
+    await delete_image_file(banner.image_url_mobile)
     placement = banner.placement
     await db.delete(banner)
     await db.flush()

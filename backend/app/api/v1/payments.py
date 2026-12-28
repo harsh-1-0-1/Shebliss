@@ -9,7 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.db.models import WebhookEvent
 from app.db.session import get_db
-from app.services import admin_notification_service, email_service, order_service, whatsapp_service
+from app.services import (
+    admin_notification_service,
+    email_service,
+    order_service,
+    stock_alert_service,
+    whatsapp_service,
+)
 
 router = APIRouter(prefix="/payments", tags=["payments"])
 
@@ -147,7 +153,7 @@ async def razorpay_webhook(
             except Exception as exc:
                 logger.exception("New order email notification failed for order {}: {}", order_id, exc)
             try:
-                await email_service.send_low_stock_alert(db, order_id)
+                await stock_alert_service.send_for_order(db, order_id)
             except Exception as exc:
                 logger.exception("Low stock alert failed for order {}: {}", order_id, exc)
 

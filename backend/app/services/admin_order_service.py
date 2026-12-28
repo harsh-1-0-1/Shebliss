@@ -10,6 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.db.models import Address, Order, OrderEvent, OrderItem, OrderStatus, PaymentStatus, User
+from app.services import payment_terms_service
 from app.services.order_service import invalidate_product_cache, record_refund, restore_item_stock
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -43,7 +44,9 @@ def _apply_filters(
         q = q.where(
             or_(
                 Order.status == OrderStatus.CONFIRMED,
-                (Order.status == OrderStatus.PENDING) & (Order.payment_method == "cod"),
+                (Order.status == OrderStatus.PENDING)
+                & (Order.payment_method == "cod")
+                & (Order.advance_amount <= Order.advance_paid_amount),
             )
         )
     elif status:
@@ -219,6 +222,8 @@ async def fulfil(
         raise OrderActionError("This order is already delivered")
     if order.payment_method != "cod" and order.payment_status != PaymentStatus.PAID:
         raise OrderActionError("Online payment for this order has not been received")
+    if order.payment_method == "cod" and order.advance_paid_amount < order.advance_amount:
+        raise OrderActionError("The COD advance for this order has not been paid yet")
     was_shipped = order.status == OrderStatus.SHIPPED
     order.courier = courier.strip()
     order.tracking_number = tracking_number.strip()
@@ -242,7 +247,8 @@ async def mark_cod_paid(db: AsyncSession, order_id: int, actor: str | None = Non
     if order.status == OrderStatus.CANCELLED:
         raise OrderActionError("A cancelled order cannot be marked as paid")
     order.payment_status = PaymentStatus.PAID
-    add_event(db, order, "payment", f"Cash of Rs. {order.total_amount:.2f} collected", actor)
+    cash = round(order.total_amount - (order.advance_paid_amount or 0.0), 2)
+    add_event(db, order, "payment", f"Cash of Rs. {cash:.2f} collected", actor)
     await db.flush()
     return await _reload(db, order)
 
@@ -279,13 +285,18 @@ async def refund(
     order = await get_order(db, order_id, for_update=True)
     if not order:
         return None
-    if order.payment_method != "razorpay" or not order.payment_id:
+    is_cod_advance = order.payment_method == "cod" and (order.advance_paid_amount or 0) > 0
+    if not order.payment_id or (order.payment_method != "razorpay" and not is_cod_advance):
         raise OrderActionError("Only orders paid online through Razorpay can be refunded here")
-    if order.payment_status not in (PaymentStatus.PAID, PaymentStatus.PARTIALLY_REFUNDED):
+    if is_cod_advance:
+        if order.payment_status == PaymentStatus.REFUNDED:
+            raise OrderActionError("The COD advance has already been refunded")
+    elif order.payment_status not in (PaymentStatus.PAID, PaymentStatus.PARTIALLY_REFUNDED):
         raise OrderActionError("This order has no captured payment to refund")
     if not settings.RAZORPAY_KEY_ID or not settings.RAZORPAY_KEY_SECRET:
         raise OrderActionError("Razorpay keys are not configured")
-    remaining = round(order.total_amount - (order.partial_refund_amount or 0.0), 2)
+    refundable = payment_terms_service.refundable_online(order)
+    remaining = round(refundable - (order.partial_refund_amount or 0.0), 2)
     amount = round(amount, 2)
     if amount <= 0 or amount > remaining:
         raise OrderActionError(f"Refund amount must be between Rs. 0.01 and Rs. {remaining:.2f}")

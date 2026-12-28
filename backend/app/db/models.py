@@ -21,6 +21,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+from app.services.delivery_area_service import DEFAULT_BLOCKED_STATES
 
 
 def _utcnow() -> datetime:
@@ -264,6 +265,10 @@ class Order(Base):
     discount_lines: Mapped[list | None] = mapped_column(JSON, nullable=True)
     shipping_amount: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     subtotal: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    payment_discount_amount: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    advance_amount: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    advance_paid_amount: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    checkout_details: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     courier: Mapped[str | None] = mapped_column(String(100), nullable=True)
     tracking_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
@@ -308,6 +313,7 @@ class OrderItem(Base):
     category_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     unit_price: Mapped[float] = mapped_column(Float, nullable=False)
+    unit_cost: Mapped[float | None] = mapped_column(Float, nullable=True)
     selected_options: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     resolved_image_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
 
@@ -348,6 +354,9 @@ class Address(Base):
     city: Mapped[str] = mapped_column(String(100), nullable=False)
     state: Mapped[str] = mapped_column(String(100), nullable=False)
     pincode: Mapped[str] = mapped_column(String(10), nullable=False)
+    landmark: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    alt_phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    address_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
     is_default: Mapped[bool] = mapped_column(Boolean, default=False)
 
     user: Mapped["User"] = relationship(back_populates="addresses")
@@ -386,6 +395,7 @@ class Banner(Base):
     cta_link: Mapped[str | None] = mapped_column(String(255), nullable=True)
     image_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     image_public_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    image_url_mobile: Mapped[str | None] = mapped_column(String(512), nullable=True)
     badge_text: Mapped[str | None] = mapped_column(String(100), nullable=True)
     bg_color: Mapped[str] = mapped_column(String(20), default="#F5F0E8")
     text_color: Mapped[str] = mapped_column(String(20), default="#1B4332")
@@ -551,6 +561,14 @@ class NewsletterSubscriber(Base):
     unsubscribed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+DEFAULT_RETURN_POLICY = (
+    "Please record a clear, uncut opening (unboxing) video when you open your parcel. "
+    "For any return, replacement or damage claim, share this video with Shebliss on WhatsApp "
+    "or by email within 48 hours of delivery. Requests without an opening video, or sent after "
+    "48 hours, cannot be accepted."
+)
+
+
 class StoreSettings(Base):
     """Single-row table that holds all mutable store configuration.
 
@@ -568,6 +586,11 @@ class StoreSettings(Base):
 
     # Payments
     cod_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    cod_advance_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    cod_advance_type: Mapped[str] = mapped_column(String(10), nullable=False, default="percent")
+    cod_advance_value: Mapped[float] = mapped_column(Float, nullable=False, default=10.0)
+    cod_advance_discount_percent: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    prepaid_discount_percent: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
 
     # Shipping
     free_shipping_threshold: Mapped[int] = mapped_column(Integer, nullable=False, default=999)
@@ -576,6 +599,11 @@ class StoreSettings(Base):
     # Notifications
     notify_new_order: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notify_low_stock: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    low_stock_threshold: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+    low_stock_email_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    low_stock_whatsapp_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    low_stock_alert_email: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    low_stock_alert_whatsapp: Mapped[str] = mapped_column(String(50), nullable=False, default="")
     abandoned_cart_reminders_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     abandoned_cart_delay_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=4)
 
@@ -590,6 +618,10 @@ class StoreSettings(Base):
     gtm_container_id: Mapped[str] = mapped_column(String(30), nullable=False, default="")
     meta_pixel_id: Mapped[str] = mapped_column(String(30), nullable=False, default="")
     search_console_verification: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+
+    blocked_states: Mapped[list] = mapped_column(JSON, nullable=False, default=lambda: list(DEFAULT_BLOCKED_STATES))
+    return_policy_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    return_policy_text: Mapped[str] = mapped_column(Text, nullable=False, default=DEFAULT_RETURN_POLICY)
 
     # SEO
     meta_title: Mapped[str] = mapped_column(String(255), nullable=False, default="")

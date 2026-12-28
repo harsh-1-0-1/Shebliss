@@ -28,6 +28,7 @@ export default function OrderPrintPage() {
   const gst = type === 'invoice' && tax?.gstin ? tax : null;
   const hsnByItem = new Map((gst?.lines ?? []).map((l) => [l.order_item_id, l]));
   const addr = order.address;
+  const details = order.checkout_details;
   const date = new Date(order.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
   const shipping = shippingCharge(order);
 
@@ -63,8 +64,9 @@ export default function OrderPrintPage() {
                 {addr.full_name}<br />
                 {addr.line1}<br />
                 {addr.line2 && <>{addr.line2}<br /></>}
+                {addr.landmark && <>Landmark: {addr.landmark}<br /></>}
                 {addr.city}, {addr.state} {addr.pincode}<br />
-                Phone: {addr.phone}
+                Phone: {addr.phone}{addr.alt_phone ? ` / ${addr.alt_phone}` : ''}
               </p>
             ) : <p>{order.user?.full_name}</p>}
           </div>
@@ -72,7 +74,8 @@ export default function OrderPrintPage() {
             <p className="text-[11px] font-bold uppercase text-gray-500 mb-1">{type === 'invoice' ? 'Bill to' : 'Shipping'}</p>
             {type === 'invoice' ? (
               <p className="leading-relaxed">
-                {order.user?.full_name}<br />
+                {details?.business_name ? <>{details.business_name}<br /></> : <>{order.user?.full_name}<br /></>}
+                {details?.gstin && <>GSTIN: {details.gstin}<br /></>}
                 {order.user?.email}<br />
                 Payment: {order.payment_method === 'cod' ? 'Cash on delivery' : 'Paid online (Razorpay)'}
               </p>
@@ -87,6 +90,16 @@ export default function OrderPrintPage() {
             )}
           </div>
         </div>
+
+        {type === 'packing' && details?.is_gift && (
+          <div className="mt-4 rounded border-2 border-dashed border-gray-400 p-3">
+            <p className="text-xs font-bold uppercase">Gift order{details.hide_prices ? ': do not put the invoice or prices in the package' : ''}</p>
+            {details.gift_message && <p className="mt-1.5 whitespace-pre-line text-sm italic">&ldquo;{details.gift_message}&rdquo;</p>}
+          </div>
+        )}
+        {type === 'packing' && details?.delivery_instructions && (
+          <p className="mt-3 text-xs"><span className="font-bold">Delivery note:</span> {details.delivery_instructions}</p>
+        )}
 
         <table className="w-full mt-5">
           <thead>

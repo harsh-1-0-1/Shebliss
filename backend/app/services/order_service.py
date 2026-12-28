@@ -19,10 +19,16 @@ from app.db.models import (
     Product,
     Refund,
 )
-from app.schemas.order import DirectCheckoutItem
-from app.services import coupon_service, shipping_service
+from app.schemas.order import CheckoutDetails, DirectCheckoutItem
+from app.services import coupon_service, payment_terms_service, shipping_service
 from app.services.cart_service import options_key, resolve_variant_details
 from app.utils.redis import cache_delete, cache_delete_pattern
+from app.utils.variant_pricing import (
+    StockMapMissingError,
+    adjust_combo_stock,
+    option_ids_from_selection,
+    unit_cost_for,
+)
 
 
 async def invalidate_product_cache(db: AsyncSession, product_ids: set[int]) -> None:
@@ -38,16 +44,23 @@ async def invalidate_product_cache(db: AsyncSession, product_ids: set[int]) -> N
 async def _create_razorpay_order(
     order: Order, email: str, full_name: str, phone: str, source: str,
 ) -> dict:
-    amount_paise = int(round(order.total_amount * 100))
+    amount_paise = int(round(payment_terms_service.online_amount_due(order) * 100))
+    is_advance = order.payment_method == "cod"
+    description = f"{settings.APP_NAME} order #{order.id}"
+    if is_advance:
+        description = f"COD advance for {settings.APP_NAME} order #{order.id}"
+    notes = {"order_id": str(order.id), "source": source}
+    if is_advance:
+        notes["kind"] = "cod_advance"
     data = {
         "key_id": settings.RAZORPAY_KEY_ID,
         "order_id": None,
         "amount": amount_paise,
         "currency": "INR",
         "name": settings.APP_NAME,
-        "description": f"{settings.APP_NAME} order #{order.id}",
+        "description": description,
         "prefill": {"name": full_name, "email": email, "contact": phone or ""},
-        "notes": {"order_id": str(order.id), "source": source},
+        "notes": notes,
     }
     if not settings.RAZORPAY_KEY_ID or not settings.RAZORPAY_KEY_SECRET:
         logger.warning("Razorpay credentials missing; returning local checkout metadata for order_id={}", order.id)
@@ -98,6 +111,11 @@ async def _reserve_product_for_order(
         product.variants = variants
         product.stock_qty = sum(int(v or 0) for v in variants.get("stock", {}).values())
         flag_modified(product, "variants")
+    elif variant_snapshot and isinstance((product.variants or {}).get("stock_map"), dict):
+        if not adjust_combo_stock(product, details.get("selected_options") or [], -quantity):
+            raise StockMapMissingError(
+                f"Stock map missing for product '{product.name}' (id={product.id})"
+            )
     elif variant_snapshot:
         # New format: Decrement stock per selected option
         variants = product.variants or {}
@@ -169,6 +187,7 @@ async def _reserve_product_for_order(
         "category_id": product.category_id,
         "quantity": quantity,
         "unit_price": details["unit_price"],
+        "unit_cost": unit_cost_for(product, option_ids_from_selection(order_selected_options)),
         "selected_options": order_selected_options,
         "resolved_image_url": details["resolved_image_url"],
     }
@@ -226,7 +245,8 @@ async def checkout(
     discount_amount = outcome.discount_total
     discounted = round(max(subtotal - discount_amount, 0.0), 2)
     shipping_amount, _ = await shipping_service.shipping_for(db, discounted, outcome.free_shipping)
-    total_amount = round(discounted + shipping_amount, 2)
+    terms = await payment_terms_service.payment_terms(db, payment_method, discounted, shipping_amount)
+    total_amount = terms.total
 
     order = Order(
         user_id=user_id,
@@ -237,6 +257,8 @@ async def checkout(
         coupon_code=outcome.label,
         discount_lines=coupon_service.outcome_lines(outcome) or None,
         shipping_amount=shipping_amount,
+        payment_discount_amount=terms.payment_discount,
+        advance_amount=terms.advance,
         payment_method=payment_method,
         payment_status=PaymentStatus.PENDING,
         address_id=address_id,
@@ -249,13 +271,14 @@ async def checkout(
     await db.flush()
     await coupon_service.redeem(db, outcome, user_id, order.id)
 
-    if payment_method == "cod":
+    needs_online_payment = payment_method == "razorpay" or terms.advance > 0
+    if not needs_online_payment:
         for ci in list(cart.items):
             await db.delete(ci)
         await db.flush()
 
     razorpay_data = None
-    if payment_method == "razorpay":
+    if needs_online_payment:
         try:
             razorpay_data = await _create_razorpay_order(order, email, full_name, phone, "cart")
         except Exception as e:
@@ -309,7 +332,8 @@ async def direct_checkout(
     discount_amount = outcome.discount_total
     discounted = round(max(subtotal - discount_amount, 0.0), 2)
     shipping_amount, _ = await shipping_service.shipping_for(db, discounted, outcome.free_shipping)
-    total_amount = round(discounted + shipping_amount, 2)
+    terms = await payment_terms_service.payment_terms(db, payment_method, discounted, shipping_amount)
+    total_amount = terms.total
 
     order = Order(
         user_id=user_id,
@@ -320,6 +344,8 @@ async def direct_checkout(
         coupon_code=outcome.label,
         discount_lines=coupon_service.outcome_lines(outcome) or None,
         shipping_amount=shipping_amount,
+        payment_discount_amount=terms.payment_discount,
+        advance_amount=terms.advance,
         payment_method=payment_method,
         payment_status=PaymentStatus.PENDING,
         address_id=address_id,
@@ -333,7 +359,7 @@ async def direct_checkout(
     await coupon_service.redeem(db, outcome, user_id, order.id)
 
     razorpay_data = None
-    if payment_method == "razorpay":
+    if payment_method == "razorpay" or terms.advance > 0:
         try:
             razorpay_data = await _create_razorpay_order(order, email, full_name, phone, "direct_checkout")
         except Exception as e:
@@ -422,6 +448,9 @@ async def mark_paid(
         logger.info("Idempotency guard: Order {} is already PAID. Ignoring.", order_id)
         return order
 
+    if order.payment_method == "cod":
+        return await _mark_advance_paid(db, order, payment_id, amount_paid_paise, clear_cart)
+
     expected_paise = int(round(order.total_amount * 100))
     if amount_paid_paise != expected_paise:
         logger.critical(
@@ -437,6 +466,40 @@ async def mark_paid(
     if clear_cart:
         await _remove_ordered_items_from_cart(db, order)
     logger.info("Order {} marked PAID, payment_id={}", order_id, payment_id)
+    return order
+
+
+async def _mark_advance_paid(
+    db: AsyncSession, order: Order, payment_id: str, amount_paid_paise: int, clear_cart: bool,
+) -> Order:
+    if order.advance_paid_amount > 0:
+        logger.info("Idempotency guard: advance for order {} already recorded. Ignoring.", order.id)
+        return order
+    expected_paise = int(round(order.advance_amount * 100))
+    if expected_paise <= 0 or amount_paid_paise != expected_paise:
+        logger.critical(
+            "COD advance mismatch for order_id={}. Expected: {} paise, Received: {} paise. Flagging for manual review.",
+            order.id, expected_paise, amount_paid_paise,
+        )
+        return order
+
+    order.advance_paid_amount = order.advance_amount
+    order.status = OrderStatus.CONFIRMED
+    order.payment_id = payment_id
+    balance = round(order.total_amount - order.advance_paid_amount, 2)
+    if balance <= 0:
+        order.payment_status = PaymentStatus.PAID
+        message = f"Rs. {order.advance_paid_amount:.2f} paid online via Razorpay ({payment_id}). Nothing to collect on delivery"
+    else:
+        message = (
+            f"COD advance of Rs. {order.advance_paid_amount:.2f} paid online via Razorpay ({payment_id}). "
+            f"Collect Rs. {balance:.2f} on delivery"
+        )
+    db.add(OrderEvent(order_id=order.id, kind="payment", message=message))
+    await db.flush()
+    if clear_cart:
+        await _remove_ordered_items_from_cart(db, order)
+    logger.info("COD advance received for order {}, payment_id={}", order.id, payment_id)
     return order
 
 
@@ -481,8 +544,8 @@ async def record_refund(
 
     refund_amount_rupees = refund_amount_paise / 100.0
 
-    # Prevent total refunded amount from exceeding order total_amount
-    remaining_refundable = round(order.total_amount - (order.partial_refund_amount or 0.0), 2)
+    refundable = payment_terms_service.refundable_online(order)
+    remaining_refundable = round(refundable - (order.partial_refund_amount or 0.0), 2)
     if remaining_refundable <= 0:
         logger.warning(
             "Order {} is already fully refunded. Ignoring new refund {} of ₹{}.",
@@ -505,7 +568,7 @@ async def record_refund(
     )
 
     # Determine the correct status
-    if order.partial_refund_amount >= order.total_amount:
+    if order.partial_refund_amount >= refundable:
         order.payment_status = PaymentStatus.REFUNDED
         logger.info(
             "Order {} fully refunded. Total refunded: {}",
@@ -549,7 +612,7 @@ def restore_item_stock(product: Product, item: OrderItem) -> None:
         variants = product.variants or {}
         variant_groups = variants.get("variant_groups", [])
 
-        if variant_groups:
+        if not adjust_combo_stock(product, option_ids, item.quantity) and variant_groups:
             # Restore per-option stock for each selected option ID
             for group in variant_groups:
                 for option in group.get("options", []):
@@ -566,18 +629,6 @@ def restore_item_stock(product: Product, item: OrderItem) -> None:
             ]
             product.stock_qty = min(group_totals) if group_totals else 0
 
-        elif isinstance(variants.get("stock_map"), dict):
-            # Variant product that uses a flat stock_map (combo key format)
-            from app.utils.variant_pricing import build_combo_key
-            combo_key = build_combo_key(variant_groups, option_ids)
-            if combo_key:
-                variants["stock_map"][combo_key] = (
-                    int(variants["stock_map"].get(combo_key, 0)) + item.quantity
-                )
-                product.variants = variants
-                flag_modified(product, "variants")
-                product.stock_qty = sum(int(v or 0) for v in variants["stock_map"].values())
-
     elif isinstance(opts, dict):
         # ── Legacy old format (size | color | pot keys) ────────────────────
         combo_key = None
@@ -590,3 +641,26 @@ def restore_item_stock(product: Product, item: OrderItem) -> None:
             product.variants = variants
             product.stock_qty = sum(int(v or 0) for v in variants["stock"].values())
             flag_modified(product, "variants")
+
+
+def apply_checkout_details(order: Order, details: CheckoutDetails | None) -> None:
+    if details is None:
+        return
+
+    def clean(value: str | None) -> str | None:
+        value = (value or "").strip()
+        return value or None
+
+    data: dict = {"whatsapp_updates": details.whatsapp_updates}
+    if details.is_gift:
+        data["is_gift"] = True
+        data["hide_prices"] = details.hide_prices
+        if clean(details.gift_message):
+            data["gift_message"] = clean(details.gift_message)
+    if clean(details.delivery_instructions):
+        data["delivery_instructions"] = clean(details.delivery_instructions)
+    if details.gstin:
+        data["gstin"] = details.gstin
+        if clean(details.business_name):
+            data["business_name"] = clean(details.business_name)
+    order.checkout_details = data

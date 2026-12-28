@@ -40,6 +40,7 @@ import AbandonedCheckoutsAdminPage from '@/pages/admin/AbandonedCheckoutsAdminPa
 import UsersAdminPage from '@/pages/admin/UsersAdminPage';
 import CustomerDetailAdminPage from '@/pages/admin/CustomerDetailAdminPage';
 import InventoryAdminPage from '@/pages/admin/InventoryAdminPage';
+import ReportsAdminPage from '@/pages/admin/ReportsAdminPage';
 import ReviewsAdminPage from '@/pages/admin/ReviewsAdminPage';
 import NewsletterAdminPage from '@/pages/admin/NewsletterAdminPage';
 import PagesAdminPage from '@/pages/admin/PagesAdminPage';
@@ -144,6 +145,7 @@ export default function App() {
                 <Route index element={<DashboardPage />} />
                 <Route path="products" element={<ProductsAdminPage />} />
                 <Route path="inventory" element={<InventoryAdminPage />} />
+                <Route path="reports" element={<ReportsAdminPage />} />
                 <Route path="reviews" element={<ReviewsAdminPage />} />
                 <Route path="categories" element={<CategoriesAdminPage />} />
                 <Route path="orders" element={<OrdersAdminPage />} />

@@ -6,7 +6,7 @@ import { useProducts } from '@/hooks/useProducts';
 import ProductCard from '@/components/product/ProductCard';
 import SkeletonCard from '@/components/ui/SkeletonCard';
 import type { Banner } from '@/types';
-import OptimizedImage from '@/components/common/OptimizedImage';
+import BannerImage from '@/components/banner/BannerImage';
 
 function CollectionBlock({ banner }: { banner: Banner }) {
   const trackRef = useRef<HTMLDivElement>(null);
@@ -32,15 +32,13 @@ function CollectionBlock({ banner }: { banner: Banner }) {
       {banner.image_url && (
         <Link
           to={banner.cta_link || '/products'}
-          className="group relative block w-full overflow-hidden bg-[#14342B]"
-          style={{ aspectRatio: '16/7', minHeight: '220px' }}
+          className={`group relative block w-full overflow-hidden bg-[#14342B] sm:aspect-[16/7] ${
+            banner.image_url_mobile ? 'aspect-square' : 'aspect-[16/7] min-h-[220px]'
+          }`}
         >
-          <OptimizedImage
-            src={banner.image_url}
-            sizes="100vw"
-            alt=""
+          <BannerImage
+            banner={banner}
             className="absolute inset-0 w-full h-full object-cover object-center group-hover:scale-[1.02] transition-transform duration-700"
-            loading="lazy"
           />
           <div className="absolute inset-0 bg-gradient-to-r from-black/75 via-black/40 to-black/10" />
           <div className="relative z-10 h-full flex flex-col justify-center px-5 sm:px-10 lg:px-14 max-w-2xl">

@@ -13,7 +13,9 @@ from app.services.settings_service import LOW_STOCK_THRESHOLD
 from app.utils.image_upload import delete_image_file, resolve_image_url
 from app.utils.variant_pricing import calculate_profit_margin
 
-BULK_ACTIONS = ("hide", "restore", "delete", "set_category", "adjust_stock")
+BULK_ACTIONS = ("hide", "restore", "delete", "set_category", "add_category", "remove_category", "adjust_stock")
+CATEGORY_ACTIONS = ("set_category", "add_category", "remove_category")
+MAX_MATCHING_IDS = 2000
 
 
 async def _invalidate(products: list[Product]) -> None:
@@ -40,14 +42,17 @@ async def bulk_update(
     action: str,
     *,
     category_id: int | None = None,
+    from_category_id: int | None = None,
     stock_delta: int | None = None,
 ) -> dict:
     if action not in BULK_ACTIONS:
         raise ValueError(f"Unknown action '{action}'")
     if action == "delete":
         raise ValueError("Use bulk_delete for deletes")
-    if action == "set_category":
-        if category_id is None or not await db.get(Category, category_id):
+    target: Category | None = None
+    if action in CATEGORY_ACTIONS:
+        target = await db.get(Category, category_id) if category_id is not None else None
+        if not target:
             raise ValueError("Category not found")
     if action == "adjust_stock" and not stock_delta:
         raise ValueError("stock_delta must be a non-zero number")
@@ -65,7 +70,18 @@ async def bulk_update(
         elif action == "restore":
             product.is_active = True
         elif action == "set_category":
+            drop = {category_id, from_category_id}
             product.category_id = category_id
+            product.additional_categories = [c for c in product.additional_categories if c.id not in drop]
+        elif action == "add_category":
+            if product.category_id == category_id or category_id in product.additional_category_ids:
+                skipped.append(product.id)
+                continue
+            product.additional_categories = [*product.additional_categories, target]
+        elif action == "remove_category":
+            if category_id not in product.additional_category_ids:
+                skipped.append(product.id)
+                continue
             product.additional_categories = [c for c in product.additional_categories if c.id != category_id]
         elif action == "adjust_stock":
             if _has_variant_stock(product):
@@ -77,6 +93,20 @@ async def bulk_update(
     await db.flush()
     await _invalidate(products)
     return {"updated": updated, "skipped": skipped, "not_found": not_found}
+
+
+async def matching_product_ids(
+    db: AsyncSession,
+    *,
+    search: str | None = None,
+    category_slug: str | None = None,
+    status: str = "all",
+    max_stock: int | None = None,
+) -> tuple[list[int], int]:
+    items, total, _ = await product_service.list_products(
+        db, search=search, category_slug=category_slug, status=status, max_stock=max_stock, limit=MAX_MATCHING_IDS,
+    )
+    return [p.id for p in items], total
 
 
 async def bulk_delete(db: AsyncSession, product_ids: list[int]) -> tuple[dict, list[str]]:
@@ -156,6 +186,7 @@ async def list_inventory(
     low_stock: bool = False,
     page: int = 1,
     limit: int = 50,
+    threshold: int = LOW_STOCK_THRESHOLD,
 ) -> tuple[list[dict], int]:
     q = select(Product).options(selectinload(Product.category)).order_by(Product.name)
     if search and search.strip():
@@ -164,7 +195,7 @@ async def list_inventory(
     rows = []
     for p in (await db.execute(q)).scalars().all():
         variants = _variant_rows(p)
-        if low_stock and p.stock_qty > LOW_STOCK_THRESHOLD and all(v["stock"] > LOW_STOCK_THRESHOLD for v in variants):
+        if low_stock and p.stock_qty > threshold and all(v["stock"] > threshold for v in variants):
             continue
         rows.append({
             "id": p.id,

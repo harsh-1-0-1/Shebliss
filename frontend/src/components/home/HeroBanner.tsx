@@ -1,12 +1,65 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import clsx from 'clsx';
 import { useBanners } from '@/hooks/useBanners';
-import OptimizedImage from '@/components/common/OptimizedImage';
+import BannerImage from '@/components/banner/BannerImage';
+import type { Banner } from '@/types';
+
+const FALLBACK_FRAME = 'aspect-[2/1] sm:aspect-[16/7] lg:aspect-[21/8]';
 
 function HeroSkeleton() {
+  return <section className={`w-full skeleton-bone ${FALLBACK_FRAME}`} />;
+}
+
+function isInternal(link: string) {
+  return link.startsWith('/');
+}
+
+function Slide({
+  banner,
+  index,
+  active,
+  onRatio,
+}: {
+  banner: Banner;
+  index: number;
+  active: boolean;
+  onRatio: (ratio: number) => void;
+}) {
+  const image = banner.image_url || banner.image_url_mobile ? (
+    <BannerImage
+      banner={banner}
+      className="w-full h-full object-cover object-center"
+      loading={index === 0 ? 'eager' : 'lazy'}
+      fetchPriority={index === 0 ? 'high' : 'auto'}
+      onLoad={(e) => {
+        const { naturalWidth, naturalHeight } = e.currentTarget;
+        if (index === 0 && naturalWidth && naturalHeight) onRatio(naturalWidth / naturalHeight);
+      }}
+    />
+  ) : (
+    <div className="w-full h-full" style={{ backgroundColor: banner.bg_color || '#14342B' }} />
+  );
+
+  const className = 'block w-full h-full shrink-0 relative overflow-hidden';
+  const link = banner.cta_link?.trim();
+  if (link) {
+    const label = banner.cta_text || banner.title;
+    return isInternal(link) ? (
+      <Link to={link} className={className} aria-hidden={!active} tabIndex={active ? 0 : -1} aria-label={label}>
+        {image}
+      </Link>
+    ) : (
+      <a href={link} className={className} aria-hidden={!active} tabIndex={active ? 0 : -1} aria-label={label}>
+        {image}
+      </a>
+    );
+  }
   return (
-    <section className="w-full aspect-[4/3] sm:aspect-[16/7] lg:aspect-[21/8] skeleton-bone" />
+    <div className={className} aria-hidden={!active}>
+      {image}
+    </div>
   );
 }
 
@@ -16,6 +69,7 @@ export default function HeroBanner() {
 
   const [current, setCurrent] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [ratio, setRatio] = useState<number | null>(null);
   const touchStartRef = useRef(0);
 
   const next = useCallback(() => setCurrent((c) => (c + 1) % slides.length), [slides.length]);
@@ -32,7 +86,8 @@ export default function HeroBanner() {
 
   return (
     <section
-      className="relative w-full overflow-hidden group bg-card"
+      className={clsx('relative w-full overflow-hidden group bg-card max-h-[85vh]', !ratio && FALLBACK_FRAME)}
+      style={ratio ? { aspectRatio: String(ratio) } : undefined}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onTouchStart={(e) => { touchStartRef.current = e.touches[0].clientX; }}
@@ -42,36 +97,17 @@ export default function HeroBanner() {
         else if (delta > 50) prev();
       }}
     >
-      {/* Slide track */}
       <div
-        className="flex transition-transform duration-700 ease-in-out"
+        className="flex h-full transition-transform duration-700 ease-in-out"
         style={{ transform: `translateX(-${current * 100}%)` }}
       >
         {slides.map((s, i) => (
-          <div
-            key={s.id ?? i}
-            className="w-full shrink-0 relative overflow-hidden aspect-[4/3] sm:aspect-[16/7] lg:aspect-[21/8]"
-            aria-hidden={i !== current}
-          >
-            {s.image_url ? (
-              <OptimizedImage
-                src={s.image_url}
-                alt={s.title || ''}
-                sizes="100vw"
-                className="w-full h-full object-cover object-center"
-                loading={i === 0 ? 'eager' : 'lazy'}
-                fetchPriority={i === 0 ? 'high' : 'auto'}
-              />
-            ) : (
-              <div className="w-full h-full" style={{ backgroundColor: s.bg_color || '#14342B' }} />
-            )}
-          </div>
+          <Slide key={s.id ?? i} banner={s} index={i} active={i === current} onRatio={setRatio} />
         ))}
       </div>
 
-      {/* Dots */}
       {slides.length > 1 && (
-        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
+        <div className="absolute bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
           {slides.map((_, idx) => (
             <button
               key={idx}
@@ -88,15 +124,14 @@ export default function HeroBanner() {
         </div>
       )}
 
-      {/* Arrow controls */}
       {slides.length > 1 && (
         <>
           <button onClick={prev} aria-label="Previous"
-            className="absolute left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 border border-white/25 bg-black/20 backdrop-blur-sm flex items-center justify-center text-white hover:bg-black/40 transition-all opacity-0 group-hover:opacity-100 duration-200">
+            className="absolute left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 border border-white/25 bg-black/20 backdrop-blur-sm hidden sm:flex items-center justify-center text-white hover:bg-black/40 transition-all opacity-0 group-hover:opacity-100 duration-200">
             <ChevronLeft size={18} strokeWidth={1.5} />
           </button>
           <button onClick={next} aria-label="Next"
-            className="absolute right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 border border-white/25 bg-black/20 backdrop-blur-sm flex items-center justify-center text-white hover:bg-black/40 transition-all opacity-0 group-hover:opacity-100 duration-200">
+            className="absolute right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 border border-white/25 bg-black/20 backdrop-blur-sm hidden sm:flex items-center justify-center text-white hover:bg-black/40 transition-all opacity-0 group-hover:opacity-100 duration-200">
             <ChevronRight size={18} strokeWidth={1.5} />
           </button>
         </>
