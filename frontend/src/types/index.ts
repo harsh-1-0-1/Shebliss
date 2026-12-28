@@ -267,6 +267,7 @@ export interface OrderItem {
   unit_price: number;
   selected_options: SelectedOptions;
   resolved_image_url: string | null;
+  unit_cost?: number | null;
 }
 
 export interface OrderUser {
@@ -278,6 +279,8 @@ export interface OrderUser {
 
 export interface Order {
   id: number;
+  cost_total?: number | null;
+  items_missing_cost?: number;
   user_id: number;
   status: string;
   total_amount: number;

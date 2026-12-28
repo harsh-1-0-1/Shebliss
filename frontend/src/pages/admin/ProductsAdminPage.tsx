@@ -34,6 +34,7 @@ import OptimizedImage from '@/components/common/OptimizedImage';
 import { useQueryClient } from '@tanstack/react-query';
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
 import BulkImportModal from '@/components/admin/BulkImportModal';
+import CatalogTotals from '@/components/admin/CatalogTotals';
 import { calcProfitMargin, formatInr } from '@/lib/margin';
 import type { Category, FAQItem, Product, ProductListResponse, ProductVariants, VariantGroup, VariantOption } from '@/types';
 
@@ -2051,6 +2052,8 @@ export default function ProductsAdminPage() {
           </button>
         </div>
       </div>
+
+      <CatalogTotals />
 
       {/* Filter Tabs & Search */}
       <div className="bg-white p-3 border rounded-xl flex flex-col md:flex-row gap-3 items-center justify-between">

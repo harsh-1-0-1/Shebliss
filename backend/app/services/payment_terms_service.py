@@ -30,8 +30,12 @@ def compute_payment_terms(
 
     advance = 0.0
     if advance_required and total > 0:
-        value = max(float(store.cod_advance_value or 0), 0.0)
-        raw = value if store.cod_advance_type == "fixed" else total * value / 100
+        threshold = max(float(store.cod_advance_threshold or 0), 0.0)
+        if threshold > 0 and total > threshold:
+            raw = max(float(store.cod_advance_above_amount or 0), 0.0)
+        else:
+            value = max(float(store.cod_advance_value or 0), 0.0)
+            raw = value if store.cod_advance_type == "fixed" else total * value / 100
         advance = min(float(math.ceil(round(raw, 2))), total) if raw > 0 else 0.0
     return PaymentTerms(payment_discount=payment_discount, total=total, advance=advance)
 

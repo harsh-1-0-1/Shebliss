@@ -366,11 +366,17 @@ export interface InventoryValue {
   missing_cost_units: number;
   missing_cost_retail_value: number;
   missing_cost_items: { id: number; name: string; units: number }[];
+  product_count: number;
+  hidden_products: number;
+  catalog_price_total: number;
+  catalog_cost_total: number;
+  catalog_costed_price_total: number;
+  catalog_missing_cost: number;
 }
 
 export function useInventoryValue() {
   return useQuery({
-    queryKey: ['admin', 'inventory', 'value'],
+    queryKey: ['products', 'admin', 'value'],
     queryFn: async () => {
       const { data } = await api.get<InventoryValue>('/admin/reports/inventory-value');
       return data;

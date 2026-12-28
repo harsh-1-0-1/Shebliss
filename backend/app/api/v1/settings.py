@@ -80,6 +80,8 @@ async def get_public_payment_options(db: AsyncSession = Depends(get_db)):
         cod_advance_enabled=row.cod_enabled and row.cod_advance_enabled,
         cod_advance_type=row.cod_advance_type,
         cod_advance_value=row.cod_advance_value,
+        cod_advance_threshold=row.cod_advance_threshold,
+        cod_advance_above_amount=row.cod_advance_above_amount,
         cod_advance_discount_percent=row.cod_advance_discount_percent,
         prepaid_discount_percent=row.prepaid_discount_percent,
     )

@@ -156,7 +156,37 @@ class RefundResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class AdminOrderResponse(OrderResponse):
+class AdminOrderItemResponse(OrderItemResponse):
+    snapshot_cost: float | None = Field(default=None, validation_alias="unit_cost", exclude=True)
+
+    @computed_field
+    @property
+    def unit_cost(self) -> float | None:
+        if self.snapshot_cost is not None:
+            return self.snapshot_cost
+        product = getattr(self, "product", None)
+        if product is None:
+            return None
+        from app.utils.variant_pricing import option_ids_from_selection, unit_cost_for
+        return unit_cost_for(product, option_ids_from_selection(self.selected_options))
+
+
+class AdminOrderSummaryResponse(OrderResponse):
+    items: list[AdminOrderItemResponse] = []
+
+    @computed_field
+    @property
+    def cost_total(self) -> float | None:
+        costs = [i.unit_cost * i.quantity for i in self.items if i.unit_cost is not None]
+        return round(sum(costs), 2) if costs else None
+
+    @computed_field
+    @property
+    def items_missing_cost(self) -> int:
+        return sum(i.quantity for i in self.items if i.unit_cost is None)
+
+
+class AdminOrderResponse(AdminOrderSummaryResponse):
     events: list[OrderEventResponse] = []
     refunds: list[RefundResponse] = []
 

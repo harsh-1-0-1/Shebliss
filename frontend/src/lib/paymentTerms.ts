@@ -27,8 +27,11 @@ export function computePaymentTerms(
 
   let advance = 0;
   if (advanceRequired && total > 0 && options) {
+    const threshold = Math.max(options.cod_advance_threshold || 0, 0);
     const value = Math.max(options.cod_advance_value || 0, 0);
-    const raw = options.cod_advance_type === 'fixed' ? value : (total * value) / 100;
+    const raw = threshold > 0 && total > threshold
+      ? Math.max(options.cod_advance_above_amount || 0, 0)
+      : options.cod_advance_type === 'fixed' ? value : (total * value) / 100;
     advance = raw > 0 ? Math.min(Math.ceil(round2(raw)), total) : 0;
   }
   return { paymentDiscount, total, advance, discountPercent: percent };

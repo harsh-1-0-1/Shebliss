@@ -119,6 +119,12 @@ class InventoryValueResponse(BaseModel):
     missing_cost_units: int
     missing_cost_retail_value: float
     missing_cost_items: list[MissingCostItem]
+    product_count: int
+    hidden_products: int
+    catalog_price_total: float
+    catalog_cost_total: float
+    catalog_costed_price_total: float
+    catalog_missing_cost: int
 
 
 class MonthlyProfitRow(BaseModel):
