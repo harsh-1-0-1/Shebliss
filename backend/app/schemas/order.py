@@ -3,12 +3,26 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, computed_field, field_serializer
 
+GSTIN_PATTERN = r"^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$"
+
+
+class CheckoutDetails(BaseModel):
+    is_gift: bool = False
+    gift_message: str | None = Field(default=None, max_length=300)
+    hide_prices: bool = False
+    delivery_instructions: str | None = Field(default=None, max_length=300)
+    gstin: str | None = Field(default=None, pattern=GSTIN_PATTERN)
+    business_name: str | None = Field(default=None, max_length=255)
+    whatsapp_updates: bool = True
+
 
 class CheckoutRequest(BaseModel):
     address_id: int
     cart_id: int
     payment_method: Literal["razorpay", "cod"] = "razorpay"
     coupon_code: str | None = None
+    accepted_return_policy: bool = False
+    details: CheckoutDetails | None = None
 
 
 class DirectCheckoutItem(BaseModel):
@@ -22,6 +36,8 @@ class DirectCheckoutRequest(BaseModel):
     items: list[DirectCheckoutItem]
     payment_method: Literal["razorpay", "cod"] = "razorpay"
     coupon_code: str | None = None
+    accepted_return_policy: bool = False
+    details: CheckoutDetails | None = None
 
 
 class RazorpayOrderData(BaseModel):
@@ -77,9 +93,12 @@ class OrderAddressResponse(BaseModel):
     phone: str
     line1: str
     line2: str | None = None
+    landmark: str | None = None
     city: str
     state: str
     pincode: str
+    alt_phone: str | None = None
+    address_type: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -105,6 +124,10 @@ class OrderResponse(BaseModel):
     delivered_at: datetime | None = None
     discount_lines: list[dict] | None = None
     shipping_amount: float = 0
+    payment_discount_amount: float = 0
+    advance_amount: float = 0
+    advance_paid_amount: float = 0
+    checkout_details: dict[str, Any] | None = None
     reminder_sent_at: datetime | None = None
     archived_at: datetime | None = None
     user: OrderUserResponse | None = None

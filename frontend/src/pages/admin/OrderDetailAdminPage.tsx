@@ -37,6 +37,8 @@ import Spinner from '@/components/ui/Spinner';
 import type { AdminOrder } from '@/types';
 import {
   ORDER_STATUS_COLORS,
+  advanceDue,
+  cashDueOnDelivery,
   customerName,
   formatDateTime,
   formatMoney,
@@ -112,7 +114,8 @@ function FulfilModal({ order, onClose }: { order: AdminOrder; onClose: () => voi
 
 function RefundModal({ order, onClose }: { order: AdminOrder; onClose: () => void }) {
   const refund = useRefundOrder();
-  const remaining = Math.round((order.total_amount - (order.partial_refund_amount ?? 0)) * 100) / 100;
+  const paidOnline = order.payment_method === 'cod' ? order.advance_paid_amount ?? 0 : order.total_amount;
+  const remaining = Math.round((paidOnline - (order.partial_refund_amount ?? 0)) * 100) / 100;
   const [amount, setAmount] = useState(String(remaining));
   const [reason, setReason] = useState('');
 
@@ -137,7 +140,7 @@ function RefundModal({ order, onClose }: { order: AdminOrder; onClose: () => voi
     <Modal title="Refund payment" onClose={onClose}>
       <form onSubmit={submit} className="space-y-3">
         <p className="text-xs text-gray-600">
-          Paid {formatMoney(order.total_amount)}
+          Paid online {formatMoney(paidOnline)}
           {order.partial_refund_amount ? `, already refunded ${formatMoney(order.partial_refund_amount)}` : ''}. You can refund up to {formatMoney(remaining)}.
         </p>
         <div className="space-y-1">
@@ -242,7 +245,7 @@ export default function OrderDetailAdminPage() {
   }
 
   async function collectCod() {
-    if (!order || !confirm(`Mark ${formatMoney(order.total_amount)} cash as collected?`)) return;
+    if (!order || !confirm(`Mark ${formatMoney(cashDueOnDelivery(order))} cash as collected?`)) return;
     try {
       await markPaid.mutateAsync(order.id);
       toast.success('Marked as paid');
@@ -264,8 +267,12 @@ export default function OrderDetailAdminPage() {
   }
 
   const cancelled = order.status === 'cancelled';
-  const canFulfil = !cancelled && order.status !== 'delivered' && (order.payment_method === 'cod' || order.payment_status === 'paid');
-  const canRefund = isAdmin && order.payment_method === 'razorpay' && !!order.payment_id && ['paid', 'partially_refunded'].includes(order.payment_status);
+  const codAdvanceDue = order.payment_method === 'cod' && advanceDue(order);
+  const canFulfil = !cancelled && order.status !== 'delivered' && ((order.payment_method === 'cod' && !codAdvanceDue) || order.payment_status === 'paid');
+  const canRefund = isAdmin && !!order.payment_id && (
+    (order.payment_method === 'razorpay' && ['paid', 'partially_refunded'].includes(order.payment_status))
+    || (order.payment_method === 'cod' && (order.advance_paid_amount ?? 0) > 0 && order.payment_status !== 'refunded')
+  );
   const canCollect = isAdmin && order.payment_method === 'cod' && order.payment_status !== 'paid' && !cancelled;
   const subtotal = orderSubtotal(order);
   const shipping = shippingCharge(order);
@@ -361,7 +368,7 @@ export default function OrderDetailAdminPage() {
             )}
 
             <div className="flex flex-wrap justify-end gap-2 mt-4">
-              {order.status === 'pending' && order.payment_method === 'cod' && (
+              {order.status === 'pending' && order.payment_method === 'cod' && !codAdvanceDue && (
                 <button disabled={busy} onClick={() => changeStatus('confirmed')} className="px-3 py-2 border rounded-lg text-xs font-semibold hover:bg-gray-50 disabled:opacity-50">
                   Confirm order
                 </button>
@@ -385,8 +392,17 @@ export default function OrderDetailAdminPage() {
               {!!order.discount_amount && (
                 <div className="flex justify-between"><dt className="text-gray-500">Discount{order.coupon_code ? ` (${order.coupon_code})` : ''}</dt><dd>-{formatMoney(order.discount_amount)}</dd></div>
               )}
+              {!!order.payment_discount_amount && (
+                <div className="flex justify-between"><dt className="text-gray-500">{order.payment_method === 'cod' ? 'COD advance discount' : 'Prepaid discount'}</dt><dd>-{formatMoney(order.payment_discount_amount)}</dd></div>
+              )}
               <div className="flex justify-between"><dt className="text-gray-500">Shipping</dt><dd>{shipping ? formatMoney(shipping) : 'Free'}</dd></div>
               <div className="flex justify-between font-bold text-gray-900 pt-1.5 border-t"><dt>Total</dt><dd>{formatMoney(order.total_amount)}</dd></div>
+              {order.payment_method === 'cod' && !!order.advance_amount && (
+                <>
+                  <div className="flex justify-between text-xs"><dt className="text-gray-500">Advance paid online</dt><dd className={codAdvanceDue ? 'text-amber-700' : 'text-green-700'}>{codAdvanceDue ? `Not paid (${formatMoney(order.advance_amount)} due)` : formatMoney(order.advance_paid_amount)}</dd></div>
+                  <div className="flex justify-between text-xs font-semibold"><dt>{order.payment_status === 'paid' ? 'Cash collected' : 'Collect on delivery'}</dt><dd>{formatMoney(cashDueOnDelivery(order))}</dd></div>
+                </>
+              )}
               {order.refunds.map((r) => (
                 <div key={r.id} className="flex justify-between text-red-600 text-xs"><dt>Refunded {formatDateTime(r.created_at)}</dt><dd>-{formatMoney(r.amount)}</dd></div>
               ))}
@@ -433,12 +449,37 @@ export default function OrderDetailAdminPage() {
               <div className="text-sm text-gray-700 leading-relaxed flex gap-2">
                 <MapPin size={14} className="text-gray-400 mt-1 shrink-0" />
                 <p>
-                  {order.address.full_name}<br />
+                  {order.address.full_name}
+                  {order.address.address_type && <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-gray-600">{order.address.address_type}</span>}<br />
                   {order.address.line1}<br />
                   {order.address.line2 && <>{order.address.line2}<br /></>}
+                  {order.address.landmark && <>Landmark: {order.address.landmark}<br /></>}
                   {order.address.city}, {order.address.state} {order.address.pincode}<br />
                   {order.address.phone}
+                  {order.address.alt_phone && <><br />Alternate: {order.address.alt_phone}</>}
                 </p>
+              </div>
+            </Card>
+          )}
+
+          {order.checkout_details && (order.checkout_details.is_gift || order.checkout_details.delivery_instructions || order.checkout_details.gstin || order.checkout_details.whatsapp_updates === false) && (
+            <Card title="Customer requests">
+              <div className="space-y-2.5 text-sm text-gray-700">
+                {order.checkout_details.is_gift && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5">
+                    <p className="text-xs font-bold text-amber-900">Gift order{order.checkout_details.hide_prices ? ': no invoice or prices in the package' : ''}</p>
+                    {order.checkout_details.gift_message && <p className="mt-1 whitespace-pre-line text-xs italic text-amber-900">&ldquo;{order.checkout_details.gift_message}&rdquo;</p>}
+                  </div>
+                )}
+                {order.checkout_details.delivery_instructions && (
+                  <p className="text-xs"><span className="font-semibold text-gray-900">Delivery note:</span> {order.checkout_details.delivery_instructions}</p>
+                )}
+                {order.checkout_details.gstin && (
+                  <p className="text-xs"><span className="font-semibold text-gray-900">GST invoice:</span> {order.checkout_details.business_name} ({order.checkout_details.gstin})</p>
+                )}
+                {order.checkout_details.whatsapp_updates === false && (
+                  <p className="text-xs text-gray-500">Customer opted out of WhatsApp updates.</p>
+                )}
               </div>
             </Card>
           )}

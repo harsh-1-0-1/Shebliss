@@ -15,9 +15,12 @@ from app.schemas.admin import (
     CustomerUpdate,
     DashboardResponse,
     InventoryListResponse,
+    InventoryValueResponse,
+    MonthlyProfitResponse,
     NotificationReadRequest,
     ProductBulkAction,
     ProductBulkResult,
+    ProductIdList,
     ReviewBulkAction,
     StockUpdate,
     StockUpdateResult,
@@ -42,10 +45,10 @@ from app.services import (
     email_service,
     newsletter_service,
     reminder_service,
+    report_service,
     settings_service,
     tax_service,
 )
-from app.services.settings_service import LOW_STOCK_THRESHOLD
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -406,10 +409,30 @@ async def bulk_update_products(
         return result
     try:
         return await admin_product_service.bulk_update(
-            db, body.ids, body.action, category_id=body.category_id, stock_delta=body.stock_delta
+            db,
+            body.ids,
+            body.action,
+            category_id=body.category_id,
+            from_category_id=body.from_category_id,
+            stock_delta=body.stock_delta,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/products/ids", response_model=ProductIdList)
+async def matching_product_ids(
+    search: str | None = Query(None, max_length=100),
+    category_slug: str | None = Query(None, max_length=255),
+    status: Literal["all", "active", "inactive"] = Query("all"),
+    max_stock: int | None = Query(None, ge=0),
+    _admin: User = Depends(require_staff_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    ids, total = await admin_product_service.matching_product_ids(
+        db, search=search, category_slug=category_slug, status=status, max_stock=max_stock
+    )
+    return {"ids": ids, "total": total}
 
 
 @router.get("/products/export")
@@ -427,6 +450,23 @@ async def export_products(
     return _csv_response(content, "products")
 
 
+@router.get("/reports/inventory-value", response_model=InventoryValueResponse)
+async def get_inventory_value(
+    _admin: User = Depends(require_staff_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    return await report_service.get_inventory_value(db)
+
+
+@router.get("/reports/monthly-profit", response_model=MonthlyProfitResponse)
+async def get_monthly_profit(
+    months: int = Query(12, ge=1, le=36),
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    return await report_service.get_monthly_profit(db, months)
+
+
 @router.get("/inventory", response_model=InventoryListResponse)
 async def list_inventory(
     search: str | None = Query(None, max_length=100),
@@ -436,15 +476,16 @@ async def list_inventory(
     _admin: User = Depends(require_staff_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
+    threshold = await settings_service.low_stock_threshold(db)
     items, total = await admin_product_service.list_inventory(
-        db, search=search, low_stock=low_stock, page=page, limit=limit
+        db, search=search, low_stock=low_stock, page=page, limit=limit, threshold=threshold
     )
     return {
         "items": items,
         "total": total,
         "page": page,
         "pages": math.ceil(total / limit) if total else 0,
-        "low_stock_threshold": LOW_STOCK_THRESHOLD,
+        "low_stock_threshold": threshold,
     }
 
 

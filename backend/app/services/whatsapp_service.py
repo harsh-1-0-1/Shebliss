@@ -194,3 +194,47 @@ async def send_damage_claim_notification(db: AsyncSession, claim_id: int) -> Non
         return
 
     logger.info("WhatsApp damage claim notification sent for claim {}.", claim.ticket_id)
+
+
+def credentials_configured() -> bool:
+    return bool(settings.WHATSAPP_ACCESS_TOKEN.strip() and settings.WHATSAPP_PHONE_NUMBER_ID.strip())
+
+
+def normalize_phone_number(phone: str) -> str:
+    return _normalize_phone_number(phone)
+
+
+async def send_low_stock_whatsapp(recipient: str, summary: str, reference: str) -> None:
+    def clean(text: str, limit: int) -> str:
+        return re.sub(r"\s+", " ", text).strip()[:limit]
+
+    payload = {
+        "messaging_product": "whatsapp",
+        "to": _normalize_phone_number(recipient),
+        "type": "template",
+        "template": {
+            "name": settings.WHATSAPP_LOW_STOCK_TEMPLATE_NAME,
+            "language": {"code": settings.WHATSAPP_ORDER_TEMPLATE_LANGUAGE},
+            "components": [
+                {
+                    "type": "body",
+                    "parameters": [
+                        {"type": "text", "text": clean(summary, 900)},
+                        {"type": "text", "text": clean(reference, 100)},
+                    ],
+                }
+            ],
+        },
+    }
+    url = (
+        f"https://graph.facebook.com/{settings.WHATSAPP_API_VERSION}/"
+        f"{settings.WHATSAPP_PHONE_NUMBER_ID}/messages"
+    )
+    async with httpx.AsyncClient(timeout=15) as client:
+        response = await client.post(
+            url,
+            headers={"Authorization": f"Bearer {settings.WHATSAPP_ACCESS_TOKEN}"},
+            json=payload,
+        )
+    if response.status_code >= 400:
+        raise RuntimeError(f"WhatsApp API error {response.status_code}: {response.text[:300]}")

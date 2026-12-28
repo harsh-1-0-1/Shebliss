@@ -14,8 +14,8 @@ interface VariantPickerProps {
 
 /**
  * Smart per-group variant picker: renders colour swatches, image cards, or pill chips
- * depending on the group. Handles per-combination stock visibility and the
- * "always_show_options" stale-selection guard. Presentational — the consumer owns
+ * depending on the group. Shows every option, greys out out-of-stock ones, and re-derives
+ * the other groups when a pick has no in-stock combo with the current selection. Presentational — the consumer owns
  * the selectedOptions state and applies the replacement selection via onSelect.
  */
 export default function VariantPicker({ groups, stockMap, selectedOptions, onSelect }: VariantPickerProps) {
@@ -26,12 +26,10 @@ export default function VariantPicker({ groups, stockMap, selectedOptions, onSel
     stock: Number(stockMap?.[row.key] ?? 0),
   }));
 
-  // Option visibility: an option is visible if some combo row containing it — consistent
-  // with the other groups' current selections — has stock > 0. Recomputed on every render.
-  // Groups flagged `always_show_options` always render every defined option regardless of
-  // stock (e.g. Small/Medium/Large always visible).
-  function isOptionVisible(group: VariantGroup, opt: VariantOption): boolean {
-    if (group.always_show_options) return true;
+  // Every option is always shown so shoppers can see all colours and sizes. An option is
+  // in stock if some combo row containing it — consistent with the other groups' current
+  // selections — has stock > 0; out-of-stock options render greyed out.
+  function isOptionInStock(group: VariantGroup, opt: VariantOption): boolean {
     if (!stockMap) return true;
     return comboRows.some((row) => {
       if (row.groupOption[group.id] !== opt.id) return false;
@@ -46,14 +44,14 @@ export default function VariantPicker({ groups, stockMap, selectedOptions, onSel
   }
 
   function selectOption(groupId: string, optionId: string) {
+    // Stale-selection guard: a picked option may have no in-stock combo with the
+    // currently-selected options in other groups. Re-derive those groups from the first
+    // in-stock combo that preserves as many of the current picks as possible. If nothing
+    // is in stock for this pick at all, keep the plain selection and let the consumer's
+    // stock check show "Out of Stock" honestly.
     const clickedGroup = groups.find((g) => g.id === groupId);
-
-    // Stale-selection guard for always-show groups: a picked option (e.g. a size) may
-    // have no in-stock combo with the currently-selected options in other groups.
-    // Re-derive those groups from the first in-stock combo that preserves as many of
-    // the current picks as possible. If nothing is in stock for this pick at all, keep
-    // the plain selection and let the consumer's stock check show "Out of Stock" honestly.
-    if (clickedGroup?.always_show_options && stockMap) {
+    const clickedOption = clickedGroup?.options?.find((o) => o.id === optionId);
+    if (clickedGroup && clickedOption && stockMap && !isOptionInStock(clickedGroup, clickedOption)) {
       const candidates = comboRows.filter(
         (row) =>
           row.groupOption[groupId] === optionId &&
@@ -93,21 +91,22 @@ export default function VariantPicker({ groups, stockMap, selectedOptions, onSel
         .sort((a, b) => Number(Boolean(b.always_show_options)) - Number(Boolean(a.always_show_options)))
         .map((group) => {
           const isColourGroup = /colou?r/i.test(group.label);
-          // Only options with at least one in-stock combo — consistent with the other
-          // groups' current selections — are rendered.
-          const visibleOptions = (group.options ?? []).filter((o) => isOptionVisible(group, o));
+          const visibleOptions = group.options ?? [];
           const hasOptionImages = visibleOptions.some((o) => o.images?.[0]);
           // Render mode: colour → circular swatches; has images → image cards; else → pill chips
           const renderMode: 'colour' | 'image-card' | 'pill' =
             isColourGroup ? 'colour' : hasOptionImages ? 'image-card' : 'pill';
 
-          // Group has no purchasable options — hide it entirely.
           if (visibleOptions.length === 0) return null;
+          const selectedName = visibleOptions.find((o) => o.id === selectedOptions[group.id])?.name;
 
           return (
             <div key={group.id}>
               <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
                 {group.label}
+                {selectedName && (
+                  <span className="ml-1.5 normal-case tracking-normal font-medium text-gray-800">{selectedName}</span>
+                )}
               </p>
 
               {/* ── Colour swatches ─────────────────────────────── */}
@@ -115,20 +114,26 @@ export default function VariantPicker({ groups, stockMap, selectedOptions, onSel
                 <div className="flex flex-wrap gap-2.5">
                   {visibleOptions.map((opt) => {
                     const isSelected = selectedOptions[group.id] === opt.id;
+                    const inStock = isOptionInStock(group, opt);
                     const hex: string = opt.color_hex || '';
                     return (
                       <button
                         key={opt.id}
                         type="button"
                         onClick={() => selectOption(group.id, opt.id)}
-                        title={opt.name}
-                        aria-label={opt.name}
-                        className={`relative h-9 w-9 rounded-full border-2 transition focus:outline-none
+                        title={inStock ? opt.name : `${opt.name} (out of stock)`}
+                        aria-label={inStock ? opt.name : `${opt.name} (out of stock)`}
+                        className={`relative h-9 w-9 rounded-full border-2 transition focus:outline-none overflow-hidden
                           ${isSelected ? 'border-primary ring-2 ring-primary/20' : 'border-gray-200 hover:border-primary/40'}
+                          ${inStock ? '' : 'opacity-40'}
                           cursor-pointer
                         `}
                         style={{ backgroundColor: hex || '#e5e7eb' }}
-                      />
+                      >
+                        {!inStock && (
+                          <span className="absolute left-1/2 top-1/2 h-[2px] w-[140%] -translate-x-1/2 -translate-y-1/2 -rotate-45 bg-gray-600" />
+                        )}
+                      </button>
                     );
                   })}
                 </div>
@@ -139,13 +144,15 @@ export default function VariantPicker({ groups, stockMap, selectedOptions, onSel
                 <div className="flex flex-wrap gap-2">
                   {visibleOptions.map((opt) => {
                     const isSelected = selectedOptions[group.id] === opt.id;
+                    const inStock = isOptionInStock(group, opt);
                     const priceDelta = Number(opt.price ?? 0);
                     return (
                       <button
                         key={opt.id}
                         type="button"
                         onClick={() => selectOption(group.id, opt.id)}
-                        className={`relative flex flex-col items-center rounded-xl border-2 p-2 w-[88px] transition focus:outline-none
+                        title={inStock ? undefined : 'Out of stock'}
+                        className={`relative flex flex-col items-center rounded-xl border-2 p-2 w-[88px] transition focus:outline-none ${inStock ? '' : 'opacity-40'}
                           ${isSelected
                             ? 'border-primary bg-primary/5 shadow-sm'
                             : 'border-gray-200 hover:border-primary/60 bg-white cursor-pointer'
@@ -195,13 +202,15 @@ export default function VariantPicker({ groups, stockMap, selectedOptions, onSel
                 <div className="flex flex-wrap gap-2">
                   {visibleOptions.map((opt) => {
                     const isSelected = selectedOptions[group.id] === opt.id;
+                    const inStock = isOptionInStock(group, opt);
                     const priceDelta = Number(opt.price ?? 0);
                     return (
                       <button
                         key={opt.id}
                         type="button"
                         onClick={() => selectOption(group.id, opt.id)}
-                        className={`px-4 py-2 rounded-full border-2 text-sm font-semibold transition focus:outline-none
+                        title={inStock ? undefined : 'Out of stock'}
+                        className={`px-4 py-2 rounded-full border-2 text-sm font-semibold transition focus:outline-none ${inStock ? '' : 'opacity-40 line-through'}
                           ${isSelected
                             ? 'bg-primary border-primary text-white shadow-sm'
                             : 'border-gray-200 text-gray-700 hover:border-primary hover:text-primary bg-white'

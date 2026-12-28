@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useFreeShippingThreshold } from '@/hooks/useFreeShippingThreshold';
 import { Link } from 'react-router-dom';
 import { 
   ArrowLeft, 
@@ -107,7 +108,13 @@ export default function FaqPage() {
   const [expandedId, setExpandedId] = useState<number | null>(null);
 
   // Filter FAQs based on search query and selected category
-  const filteredFAQs = FAQ_DATA.filter((faq) => {
+  const threshold = useFreeShippingThreshold();
+  const faqs = FAQ_DATA.map((faq) =>
+    threshold !== null && faq.answer.includes('₹999')
+      ? { ...faq, answer: faq.answer.replace('₹999', `₹${threshold.toLocaleString('en-IN')}`) }
+      : faq,
+  );
+  const filteredFAQs = faqs.filter((faq) => {
     const matchesSearch = 
       faq.question.toLowerCase().includes(searchQuery.toLowerCase()) ||
       faq.answer.toLowerCase().includes(searchQuery.toLowerCase());

@@ -1,9 +1,13 @@
-import { TRUST_FEATURES } from '@/lib/trust';
+import { trustFeatures } from '@/lib/trust';
+import { useFreeShippingThreshold } from '@/hooks/useFreeShippingThreshold';
 
 export default function TrustFeatureGrid() {
+  const threshold = useFreeShippingThreshold();
+  const sub =
+    threshold === null ? 'On eligible orders' : threshold <= 0 ? 'On all orders' : `On orders of ₹${threshold.toLocaleString('en-IN')}+`;
   return (
     <div className="grid grid-cols-2 gap-2.5">
-      {TRUST_FEATURES.map((item) => (
+      {trustFeatures(sub).map((item) => (
         <div key={item.label} className="flex items-start gap-2.5 border border-card bg-bone p-3">
           <span className="text-gold shrink-0 mt-0.5">
             <item.icon size={17} strokeWidth={1.5} />

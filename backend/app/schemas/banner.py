@@ -58,10 +58,11 @@ class BannerUpdate(BannerBase):
 class BannerOut(BannerBase):
     id: int
     image_url: Optional[str] = None
+    image_url_mobile: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
 
-    @field_serializer("image_url")
+    @field_serializer("image_url", "image_url_mobile")
     def serialize_image_url(self, val: Optional[str]) -> Optional[str]:
         from app.utils.image_upload import resolve_image_url
         return resolve_image_url(val)

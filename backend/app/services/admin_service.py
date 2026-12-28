@@ -18,8 +18,8 @@ from app.db.models import (
     ReviewStatus,
     User,
 )
+from app.services import settings_service
 from app.services.admin_order_service import IST
-from app.services.settings_service import LOW_STOCK_THRESHOLD
 from app.utils.image_upload import resolve_image_url
 
 
@@ -133,6 +133,7 @@ async def _count(db: AsyncSession, stmt) -> int:
 
 
 async def get_counts(db: AsyncSession) -> dict:
+    low_stock_threshold = await settings_service.low_stock_threshold(db)
     return {
         "orders_to_fulfil": await _count(
             db, select(func.count()).select_from(Order).where(_to_fulfil_filter(), Order.archived_at.is_(None))
@@ -164,7 +165,7 @@ async def get_counts(db: AsyncSession) -> dict:
             db,
             select(func.count()).select_from(Product).where(
                 Product.is_active == True,  # noqa: E712
-                Product.stock_qty <= LOW_STOCK_THRESHOLD,
+                Product.stock_qty <= low_stock_threshold,
             ),
         ),
     }

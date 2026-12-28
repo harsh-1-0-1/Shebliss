@@ -13,8 +13,11 @@ const STATUS_STYLE: Record<string, { bg: string; text: string }> = {
   failed:  { bg: '#FEF2F2', text: '#DC2626' },
 };
 
-function paymentLabel(method: string, status: string) {
-  if (method === 'cod') return status === 'paid' ? 'COD Collected' : 'Cash on Delivery';
+function paymentLabel(method: string, status: string, advanceDue = false) {
+  if (method === 'cod') {
+    if (status === 'paid') return 'COD Collected';
+    return advanceDue ? 'Cash on Delivery (advance not paid)' : 'Cash on Delivery';
+  }
   return status.charAt(0).toUpperCase() + status.slice(1);
 }
 
@@ -60,7 +63,7 @@ export default function OrderDetailPage() {
           <p className="text-[1.6rem] font-bold text-[#1A1A1A] font-body">{format(order.total_amount)}</p>
           <span className="inline-block px-3 py-1 text-[11px] font-bold tracking-wider uppercase font-body"
             style={{ backgroundColor: pmStyle.bg, color: pmStyle.text }}>
-            Payment: {paymentLabel(order.payment_method, order.payment_status)}
+            Payment: {paymentLabel(order.payment_method, order.payment_status, (order.advance_amount ?? 0) > (order.advance_paid_amount ?? 0))}
           </span>
         </div>
       </div>
@@ -129,7 +132,7 @@ export default function OrderDetailPage() {
         </p>
       )}
 
-      {((order.discount_amount ?? 0) > 0 || (order.shipping_amount ?? 0) > 0) && (
+      {((order.discount_amount ?? 0) > 0 || (order.shipping_amount ?? 0) > 0 || (order.payment_discount_amount ?? 0) > 0 || (order.advance_amount ?? 0) > 0) && (
         <div className="border border-[#EFECE6] px-5 py-4 space-y-1.5 text-[13px] font-body" style={{ backgroundColor: '#EFECE6' }}>
           <div className="flex justify-between text-[#767676]"><span>Subtotal</span><span>{format(order.subtotal ?? order.total_amount + (order.discount_amount ?? 0) - (order.shipping_amount ?? 0))}</span></div>
           {(order.discount_amount ?? 0) > 0 && (
@@ -138,10 +141,30 @@ export default function OrderDetailPage() {
               <span>-{format(order.discount_amount ?? 0)}</span>
             </div>
           )}
+          {(order.payment_discount_amount ?? 0) > 0 && (
+            <div className="flex justify-between text-[#0E7A3D]">
+              <span>{order.payment_method === 'cod' ? 'COD advance discount' : 'Prepaid discount'}</span>
+              <span>-{format(order.payment_discount_amount ?? 0)}</span>
+            </div>
+          )}
           {(order.shipping_amount ?? 0) > 0 && (
             <div className="flex justify-between text-[#767676]"><span>Shipping</span><span>{format(order.shipping_amount ?? 0)}</span></div>
           )}
           <div className="flex justify-between pt-1.5 border-t border-[#F9F8F6] font-bold text-[#1A1A1A]"><span>Total</span><span>{format(order.total_amount)}</span></div>
+          {order.payment_method === 'cod' && (order.advance_amount ?? 0) > 0 && (
+            <>
+              <div className="flex justify-between text-[#767676]">
+                <span>Advance paid online</span>
+                <span>{(order.advance_paid_amount ?? 0) > 0 ? format(order.advance_paid_amount ?? 0) : `Not paid (${format(order.advance_amount ?? 0)} due)`}</span>
+              </div>
+              {order.payment_status !== 'paid' && (
+                <div className="flex justify-between font-semibold text-[#1A1A1A]">
+                  <span>Pay on delivery</span>
+                  <span>{format(Math.max(order.total_amount - (order.advance_paid_amount ?? 0), 0))}</span>
+                </div>
+              )}
+            </>
+          )}
         </div>
       )}
     </div>

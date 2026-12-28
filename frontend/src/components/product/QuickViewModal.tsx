@@ -182,7 +182,7 @@ export default function QuickViewModal() {
                       onClick={handleAdd}
                       className="flex-1 py-3 bg-rust text-bone text-xs font-bold uppercase tracking-[0.14em] hover:bg-[#a84326] transition-colors flex items-center justify-center gap-2 active:scale-[0.99]"
                     >
-                      <ShoppingBag size={15} strokeWidth={1.5} /> Add to Bag
+                      <ShoppingBag size={15} strokeWidth={1.5} /> Add to Cart
                     </button>
                   </div>
                 )}

@@ -2,7 +2,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 from loguru import logger
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
 import uuid
@@ -83,7 +83,10 @@ async def cleanup_abandoned_orders():
                             select(Order)
                             .where(
                                 Order.status == OrderStatus.PENDING,
-                                Order.payment_method != "cod",
+                                or_(
+                                    Order.payment_method != "cod",
+                                    Order.advance_amount > Order.advance_paid_amount,
+                                ),
                                 Order.payment_status != PaymentStatus.PAID,
                                 Order.created_at < cutoff_time,
                             )

@@ -277,7 +277,7 @@ export function useCustomerTags() {
   });
 }
 
-export type ProductBulkActionName = 'hide' | 'restore' | 'delete' | 'set_category' | 'adjust_stock';
+export type ProductBulkActionName = 'hide' | 'restore' | 'delete' | 'set_category' | 'add_category' | 'remove_category' | 'adjust_stock';
 
 export interface ProductBulkResult {
   updated: number[];
@@ -298,9 +298,15 @@ function removeProductsFromAdminLists(qc: ReturnType<typeof useQueryClient>, ids
 export function useBulkProducts() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (body: { ids: number[]; action: ProductBulkActionName; category_id?: number; stock_delta?: number }) => {
-      const { data } = await api.post<ProductBulkResult>('/admin/products/bulk', body);
-      return data;
+    mutationFn: async (body: { ids: number[]; action: ProductBulkActionName; category_id?: number; from_category_id?: number; stock_delta?: number }) => {
+      const result: ProductBulkResult = { updated: [], skipped: [], not_found: [] };
+      for (let i = 0; i < body.ids.length; i += 500) {
+        const { data } = await api.post<ProductBulkResult>('/admin/products/bulk', { ...body, ids: body.ids.slice(i, i + 500) });
+        result.updated.push(...data.updated);
+        result.skipped.push(...data.skipped);
+        result.not_found.push(...data.not_found);
+      }
+      return result;
     },
     onSuccess: (result, body) => {
       if (body.action === 'delete') removeProductsFromAdminLists(qc, result.updated);
@@ -343,6 +349,61 @@ export function useInventory(params: { search?: string; low_stock?: boolean; pag
       const { data } = await api.get<InventoryListResponse>('/admin/inventory', {
         params: cleanParams({ ...params, low_stock: params.low_stock || undefined }),
       });
+      return data;
+    },
+    placeholderData: (prev) => prev,
+  });
+}
+
+export interface InventoryValue {
+  units: number;
+  products_in_stock: number;
+  hidden_units: number;
+  cost_value: number;
+  retail_value: number;
+  potential_profit: number;
+  missing_cost_products: number;
+  missing_cost_units: number;
+  missing_cost_retail_value: number;
+  missing_cost_items: { id: number; name: string; units: number }[];
+}
+
+export function useInventoryValue() {
+  return useQuery({
+    queryKey: ['admin', 'inventory', 'value'],
+    queryFn: async () => {
+      const { data } = await api.get<InventoryValue>('/admin/reports/inventory-value');
+      return data;
+    },
+  });
+}
+
+export interface MonthlyProfitRow {
+  month: string;
+  orders: number;
+  items: number;
+  order_total: number;
+  shipping: number;
+  refunds: number;
+  net_sales: number;
+  cost_of_goods: number;
+  profit: number;
+  margin_pct: number | null;
+  costed_sales: number;
+  items_missing_cost: number;
+  refunded_orders: number;
+}
+
+export interface MonthlyProfit {
+  months: MonthlyProfitRow[];
+  totals: MonthlyProfitRow;
+}
+
+export function useMonthlyProfit(months: number) {
+  return useQuery({
+    queryKey: ['admin', 'reports', 'monthly-profit', months],
+    queryFn: async () => {
+      const { data } = await api.get<MonthlyProfit>('/admin/reports/monthly-profit', { params: { months } });
       return data;
     },
     placeholderData: (prev) => prev,
@@ -485,6 +546,7 @@ export type AdminProductStatus = 'all' | 'active' | 'inactive';
 
 export interface AdminProductFilters {
   search?: string;
+  category_slug?: string;
   status?: AdminProductStatus;
   max_stock?: number;
   page?: number;
@@ -502,6 +564,12 @@ export function useAdminProducts(filters: AdminProductFilters) {
       return data;
     },
   });
+}
+
+export async function fetchMatchingProductIds(filters: Omit<AdminProductFilters, 'page' | 'limit'>) {
+  const params = Object.fromEntries(Object.entries(filters).filter(([, v]) => v !== undefined && v !== ''));
+  const { data } = await api.get<{ ids: number[]; total: number }>('/admin/products/ids', { params });
+  return data;
 }
 
 export function useSetProductActive() {

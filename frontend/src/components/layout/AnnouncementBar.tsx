@@ -3,13 +3,13 @@ import { Link } from 'react-router-dom';
 import { X } from 'lucide-react';
 import { useBanners } from '@/hooks/useBanners';
 import CurrencySwitcher from '@/components/ui/CurrencySwitcher';
+import { freeShippingText, useFreeShippingThreshold } from '@/hooks/useFreeShippingThreshold';
 
 // Dismissed state lives only in sessionStorage so a page refresh always
 // shows the bar again. We do NOT use a long-lived cookie anymore.
 const SESSION_KEY = 'ann_dismissed';
 
 const FALLBACK_MESSAGES = [
-  { title: 'Free Express Shipping on Orders Over ₹999', cta_link: '/products' },
   { title: '18k Gold Plated · Anti-Tarnish Guarantee · Hypoallergenic', cta_link: '/products' },
   { title: 'New Arrivals Every Week — Explore the Collection', cta_link: '/products?sort_by=newest' },
 ];
@@ -25,7 +25,11 @@ export default function AnnouncementBar() {
     () => sessionStorage.getItem(SESSION_KEY) !== '1',
   );
 
-  const messages = banners.length > 0 ? banners : FALLBACK_MESSAGES;
+  const threshold = useFreeShippingThreshold();
+  const messages =
+    banners.length > 0
+      ? banners
+      : [{ title: freeShippingText(threshold), cta_link: '/products' }, ...FALLBACK_MESSAGES];
 
   function dismiss() {
     sessionStorage.setItem(SESSION_KEY, '1');

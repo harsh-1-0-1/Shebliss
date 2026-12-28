@@ -303,7 +303,7 @@ export default function Navbar() {
 
       {/* ── Desktop category nav row ── */}
       {!isAdminPath && (
-        <nav className="hidden lg:flex flex-wrap justify-center items-center gap-0 border-t border-[#EFECE6] px-4 sm:px-6 lg:px-10 xl:px-16">
+        <nav className="hidden lg:flex flex-wrap justify-center items-center gap-0 border-t border-[#EFECE6] px-4 lg:px-6 xl:px-10">
           {navItems.map((item) => {
             const hasDD = !!(item.groups?.length);
             const isOpen = activeDropdown === item.label;
@@ -319,14 +319,14 @@ export default function Navbar() {
                 <Link
                   to={item.href}
                   className={clsx(
-                    'flex items-center gap-1 px-4 py-2.5 text-[12px] font-semibold tracking-[0.14em] uppercase transition-colors group relative whitespace-nowrap',
+                    'flex items-center gap-1 px-2 xl:px-3.5 py-2.5 text-[11px] xl:text-[12px] font-semibold tracking-[0.08em] xl:tracking-[0.12em] uppercase transition-colors group relative whitespace-nowrap',
                     item.highlight ? 'text-[#C6A15E]' : active ? 'text-[#1A1A1A]' : 'text-[#2B2421]/70 hover:text-[#1A1A1A]',
                   )}
                 >
                   {item.label}
                   {hasDD && <ChevronDown size={10} className={clsx('opacity-50 transition-transform', isOpen && 'rotate-180')} />}
                   <span className={clsx(
-                    'absolute bottom-0 left-4 right-4 h-[1.5px] bg-[#C6A15E] transition-transform origin-left duration-200',
+                    'absolute bottom-0 left-2 right-2 xl:left-3.5 xl:right-3.5 h-[1.5px] bg-[#C6A15E] transition-transform origin-left duration-200',
                     active ? 'scale-x-100' : 'scale-x-0 group-hover:scale-x-100',
                   )} />
                 </Link>

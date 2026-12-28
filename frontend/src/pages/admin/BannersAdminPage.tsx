@@ -35,7 +35,7 @@ const PLACEMENTS = [
     key: 'hero',
     label: '🏠 Home Page Hero Banner',
     description: 'This banner appears at the very top of the homepage. It is the first thing customers see.',
-    helpText: 'Use high-quality widescreen landscape images. Recommended size: 1920x650px.',
+    helpText: 'Desktop image: wide landscape, 1920×730px (about 21:8). The banner is shown at the exact shape of the image, so nothing gets cut off.',
   },
   {
     key: 'announcement',
@@ -83,7 +83,7 @@ const PLACEMENTS = [
     key: 'home_collection',
     label: '🛍️ Homepage Collection Block',
     description: 'A full-width banner ad followed by a sliding product bar on the homepage. Each banner = one repeated block (banner + products). Skip the image to show only the heading and the product bar.',
-    helpText: 'Recommended size: 1600x640px (optional). Set "Products Tag" to choose which products appear in the sliding bar. Title = the block heading shown above the products. Button Link = where "View all N products" goes (defaults to the tag).',
+    helpText: 'Desktop image: 1600×700px (16:7, optional). Set "Products Tag" to choose which products appear in the sliding bar. Title = the block heading shown above the products. Button Link = where "View all N products" goes (defaults to the tag).',
   },
   {
     key: 'editorial',
@@ -110,6 +110,11 @@ const PLACEMENTS = [
     helpText: 'Recommended aspect ratio 1:1 (square, e.g. 600×600px). Banner renders at the uploaded image size. Choose a product type for type-specific spec banners, or fallback for all products.',
   },
 ] as const;
+
+const PHONE_IMAGE_HELP: Partial<Record<string, string>> = {
+  hero: 'Phone image: portrait 1080×1350px (4:5) works best. Put text and faces in the middle. Leave empty and phones show the whole desktop image, just smaller.',
+  home_collection: 'Phone image: square 1080×1080px. Keep the left half calm, the heading and button sit there. Leave empty and phones use a crop of the desktop image.',
+};
 
 const bannerSchema = z
   .object({
@@ -266,99 +271,46 @@ function SortableBannerRow({
 
 // ── Live Preview Mockups ───────────────────────────────────────────────────
 
-function BannerPreview({
-  title,
-  subtitle,
-  bgColor,
-  textColor,
-  ctaText,
-  imageSrc,
+function HeroDevicePreview({
+  desktopSrc,
+  phoneSrc,
 }: {
-  title: string;
-  subtitle: string;
-  bgColor: string;
-  textColor: string;
-  ctaText: string;
-  imageSrc: string | null;
+  desktopSrc: string | null;
+  phoneSrc: string | null;
 }) {
+  const phone = phoneSrc || desktopSrc;
   return (
     <div className="mt-4 p-4 border rounded-xl bg-gray-50">
-      <p className="text-[12px] font-semibold text-gray-400 mb-2 uppercase tracking-wider">Live Mockup Preview</p>
-      <div
-        className="w-full overflow-hidden rounded-lg border border-gray-200 bg-[#f1e9dc]"
-        style={{ height: 200 }}
-      >
-        <div
-          style={{
-            transform: 'scale(0.35)',
-            transformOrigin: 'top left',
-            width: `${100 / 0.35}%`,
-            height: `${200 / 0.35}px`,
-            background: bgColor || '#f1e9dc',
-            display: 'flex',
-            alignItems: 'center',
-            padding: 48,
-            position: 'relative',
-          }}
-        >
-          <div style={{ flex: 1, paddingRight: 24 }}>
-            <h2
-              style={{
-                fontSize: 52,
-                color: textColor || '#0e4d3a',
-                fontWeight: 700,
-                marginBottom: 16,
-                lineHeight: 1.1,
-              }}
-            >
-              {title || 'Seasonal Specials'}
-            </h2>
-            {subtitle && (
-              <p
-                style={{
-                  fontSize: 22,
-                  color: textColor || '#0e4d3a',
-                  opacity: 0.8,
-                  marginBottom: 24,
-                }}
-              >
-                {subtitle}
-              </p>
-            )}
-            {ctaText && (
-              <div
-                style={{
-                  background: textColor || '#0e4d3a',
-                  color: bgColor || '#FFFFFF',
-                  padding: '14px 28px',
-                  borderRadius: 8,
-                  display: 'inline-block',
-                  fontSize: 20,
-                  fontWeight: 600,
-                }}
-              >
-                {ctaText}
-              </div>
+      <p className="text-[12px] font-semibold text-gray-400 mb-3 uppercase tracking-wider">How it looks</p>
+      <div className="flex items-end gap-4">
+        <div className="flex-1 min-w-0">
+          <p className="text-[11px] text-gray-500 mb-1">Desktop</p>
+          <div className="rounded-lg border border-gray-200 bg-white overflow-hidden">
+            {desktopSrc ? (
+              <img src={desktopSrc} alt="" className="block w-full h-auto" />
+            ) : (
+              <div className="aspect-[21/8] flex items-center justify-center text-[11px] text-gray-400">No desktop image</div>
             )}
           </div>
-          {imageSrc && (
-            <img
-              src={imageSrc}
-              alt=""
-              style={{
-                height: '100%',
-                objectFit: 'cover',
-                marginLeft: 'auto',
-                maxWidth: '50%',
-                borderRadius: 12
-              }}
-              onError={(e) => {
-                e.currentTarget.style.display = 'none';
-              }}
-            />
-          )}
+        </div>
+        <div className="w-[96px] shrink-0">
+          <p className="text-[11px] text-gray-500 mb-1">Phone</p>
+          <div className="rounded-[14px] border-4 border-gray-800 bg-white overflow-hidden">
+            <div className="h-3 bg-gray-100" />
+            {phone ? (
+              <img src={phone} alt="" className="block w-full h-auto" />
+            ) : (
+              <div className="aspect-[4/5] flex items-center justify-center text-[10px] text-gray-400">No image</div>
+            )}
+            <div className="h-10 bg-gray-100" />
+          </div>
         </div>
       </div>
+      {!phoneSrc && desktopSrc && (
+        <p className="text-[11px] text-amber-700 mt-2">
+          No phone image yet, so phones show the whole desktop image at a small size. Add a portrait phone image for a bigger banner on phones.
+        </p>
+      )}
     </div>
   );
 }
@@ -422,12 +374,15 @@ function BannerDrawer({
   const [imageCleared, setImageCleared] = useState(false);
   const [fileError, setFileError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [mobileFile, setMobileFile] = useState<File | null>(null);
+  const [mobilePreview, setMobilePreview] = useState<string | null>(null);
+  const [mobileCleared, setMobileCleared] = useState(false);
+  const [mobileError, setMobileError] = useState('');
+  const mobileInputRef = useRef<HTMLInputElement>(null);
 
   const watchedTitle = useWatch({ control, name: 'title' });
-  const watchedSubtitle = useWatch({ control, name: 'subtitle' });
   const watchedBgColor = useWatch({ control, name: 'bg_color' });
   const watchedTextColor = useWatch({ control, name: 'text_color' });
-  const watchedCtaText = useWatch({ control, name: 'cta_text' });
   const watchedPlacement = useWatch({ control, name: 'placement' });
   const watchedIsActive = useWatch({ control, name: 'is_active' });
 
@@ -457,6 +412,25 @@ function BannerDrawer({
     setSelectedFile(file);
     setFilePreview(URL.createObjectURL(file));
     setImageCleared(false);
+  }
+
+  const phoneImageHelp = PHONE_IMAGE_HELP[watchedPlacement];
+  const existingMobile = !mobileCleared ? banner?.image_url_mobile || null : null;
+  const mobilePreviewSrc = mobilePreview || existingMobile;
+
+  function handleMobileSelect(file: File) {
+    setMobileError('');
+    if (file.size > 5 * 1024 * 1024) {
+      setMobileError('File exceeds 5 MB limit');
+      return;
+    }
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setMobileError('Only JPG, PNG, or WebP files accepted');
+      return;
+    }
+    setMobileFile(file);
+    setMobilePreview(URL.createObjectURL(file));
+    setMobileCleared(false);
   }
 
   function handleUrlBlur() {
@@ -495,6 +469,14 @@ function BannerDrawer({
         fd.append('image_url_manual', manualUrl);
       } else if (imageCleared) {
         fd.append('image_url_manual', '');
+      }
+
+      if (phoneImageHelp) {
+        if (mobileFile) {
+          fd.append('image_mobile', mobileFile);
+        } else if (mobileCleared && banner?.image_url_mobile) {
+          fd.append('image_url_mobile_manual', '');
+        }
       }
 
       if (isEdit) {
@@ -800,7 +782,7 @@ function BannerDrawer({
           {watchedPlacement !== 'announcement' && (
             <div className="space-y-3 pt-2 border-t">
               <label className="text-xs font-semibold text-gray-700 block">
-                Banner Graphic / Image
+                {phoneImageHelp ? 'Desktop Image' : 'Banner Graphic / Image'}
               </label>
 
               {isEdit && banner?.image_url && !imageCleared && (
@@ -933,16 +915,67 @@ function BannerDrawer({
             </div>
           )}
 
-          {/* Live mockups based on placement */}
+          {phoneImageHelp && (
+            <div className="space-y-2 pt-2 border-t">
+              <label className="text-xs font-semibold text-gray-700 block">
+                Phone Image <span className="font-normal text-gray-400">(optional)</span>
+              </label>
+              <p className="text-[11px] text-gray-500">{phoneImageHelp}</p>
+              {mobilePreviewSrc ? (
+                <div className="flex items-start gap-3">
+                  <img
+                    src={mobilePreviewSrc}
+                    alt="Phone banner"
+                    className="w-28 rounded-lg border object-contain bg-white"
+                  />
+                  <div className="flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={() => mobileInputRef.current?.click()}
+                      className="px-3 py-1.5 border border-gray-300 rounded text-xs font-semibold hover:bg-gray-50"
+                    >
+                      Replace
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileFile(null);
+                        setMobilePreview(null);
+                        setMobileCleared(true);
+                      }}
+                      className="px-3 py-1.5 text-red-600 border border-red-200 rounded text-xs font-semibold hover:bg-red-50"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => mobileInputRef.current?.click()}
+                  className="w-full border-2 border-dashed border-gray-200 rounded-xl p-4 text-center hover:border-primary/50 transition-colors"
+                >
+                  <ImageIcon size={22} className="mx-auto mb-1 text-gray-400" />
+                  <span className="text-xs font-semibold text-gray-700">Upload Phone Image</span>
+                </button>
+              )}
+              <input
+                ref={mobileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) handleMobileSelect(file);
+                  e.target.value = '';
+                }}
+              />
+              {mobileError && <p className="text-xs text-red-500">{mobileError}</p>}
+            </div>
+          )}
+
           {watchedPlacement === 'hero' && (
-            <BannerPreview
-              title={watchedTitle || ''}
-              subtitle={watchedSubtitle || ''}
-              bgColor={watchedBgColor}
-              textColor={watchedTextColor}
-              ctaText={watchedCtaText || ''}
-              imageSrc={previewImageSrc}
-            />
+            <HeroDevicePreview desktopSrc={previewImageSrc} phoneSrc={mobilePreviewSrc} />
           )}
 
           {watchedPlacement === 'page' && (

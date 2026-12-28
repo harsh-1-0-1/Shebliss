@@ -2,9 +2,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import type { Address } from '@/types';
 
-export function useAddresses() {
+export function useAddresses(enabled = true) {
   return useQuery({
     queryKey: ['addresses'],
+    enabled,
     queryFn: async () => {
       const { data } = await api.get<Address[]>('/addresses');
       return data;

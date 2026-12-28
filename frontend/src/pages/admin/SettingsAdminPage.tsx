@@ -1,18 +1,25 @@
 import { useState } from 'react';
-import { Settings, CreditCard, Truck, Mail, Globe, Palette, Receipt, Plug } from 'lucide-react';
+import { Settings, CreditCard, Truck, Mail, Globe, Palette, Receipt, Plug, Undo2 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { useSettings, useUpdateSettings } from '@/hooks/useSettings';
+import {
+  INDIAN_STATES,
+  useLowStockAlertStatus,
+  useSendTestLowStockAlert,
+  useSettings,
+  useUpdateSettings,
+} from '@/hooks/useSettings';
 import type { StoreSettings } from '@/hooks/useSettings';
 
-type Tab = 'store' | 'payments' | 'shipping' | 'taxes' | 'emails' | 'seo' | 'integrations' | 'branding';
+type Tab = 'store' | 'payments' | 'shipping' | 'returns' | 'taxes' | 'emails' | 'seo' | 'integrations' | 'branding';
 type FormValues = Omit<StoreSettings, 'id' | 'updated_at'>;
 
 const MENU_ITEMS: { id: Tab; label: string; icon: React.ElementType }[] = [
   { id: 'store',    label: '🏬 Store Info',          icon: Settings   },
   { id: 'payments', label: '💳 Payments',             icon: CreditCard },
   { id: 'shipping', label: '🚚 Shipping & Delivery',  icon: Truck      },
+  { id: 'returns',  label: '↩️ Return Policy',       icon: Undo2      },
   { id: 'taxes',    label: '🧾 Taxes (GST)',          icon: Receipt    },
-  { id: 'emails',   label: '📧 Email Alerts',         icon: Mail       },
+  { id: 'emails',   label: '🔔 Alerts',               icon: Mail       },
   { id: 'seo',      label: '🌐 Search Engine (SEO)',  icon: Globe      },
   { id: 'integrations', label: '🔌 Integrations',     icon: Plug       },
   { id: 'branding', label: '🎨 Branding & Colors',    icon: Palette    },
@@ -46,6 +53,152 @@ function Toggle({ value, onChange }: { value: boolean; onChange: (v: boolean) =>
   );
 }
 
+// ── Low stock alerts ─────────────────────────────────────────────────────────
+
+function ChannelNote({ ready, note, readyText }: { ready: boolean; note: string; readyText: string }) {
+  return (
+    <p className={`text-[10px] mt-1 ${ready ? 'text-green-700' : 'text-amber-700'}`}>
+      {ready ? `✓ ${readyText}` : `⚠ ${note}`}
+    </p>
+  );
+}
+
+function resultLine(label: string, value: string) {
+  if (value === 'sent') return `${label}: sent`;
+  return `${label}: ${value.replace(/^(skipped|failed|off): ?/, '')}`;
+}
+
+function LowStockAlertsPanel({
+  form,
+  set,
+  dirty,
+}: {
+  form: FormValues;
+  set: <K extends keyof FormValues>(key: K, value: FormValues[K]) => void;
+  dirty: boolean;
+}) {
+  const { data: status } = useLowStockAlertStatus();
+  const sendTest = useSendTestLowStockAlert();
+
+  async function handleTest() {
+    try {
+      const result = await sendTest.mutateAsync();
+      const lines = [resultLine('Email', result.email), resultLine('WhatsApp', result.whatsapp)].join('\n');
+      if (result.email === 'sent' || result.whatsapp === 'sent') toast.success(lines, { duration: 6000 });
+      else toast.error(lines, { duration: 8000 });
+    } catch {
+      toast.error('Could not send the test alert.');
+    }
+  }
+
+  return (
+    <div className="py-1.5 border-t space-y-3">
+      <div className="flex items-center justify-between pt-1.5">
+        <div>
+          <p className="text-xs font-semibold text-gray-800">Low-Stock Alerts</p>
+          <p className="text-[10px] text-gray-400">
+            Get an email and a WhatsApp message when an order brings a product, colour or size down to your limit.
+          </p>
+        </div>
+        <Toggle value={form.notify_low_stock} onChange={(v) => set('notify_low_stock', v)} />
+      </div>
+
+      {form.notify_low_stock && (
+        <div className="space-y-4 pl-3 border-l-2 border-primary/20">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs font-semibold text-gray-800">Alert when stock is at or below</p>
+              <p className="text-[10px] text-gray-400">
+                Also used for the low-stock filter in Inventory and the dashboard count. One alert is sent when stock first drops to this level, and another if it sells out.
+              </p>
+            </div>
+            <input
+              type="number"
+              min={0}
+              max={1000}
+              value={form.low_stock_threshold}
+              onChange={(e) => set('low_stock_threshold', Math.min(1000, Math.max(0, Number(e.target.value) || 0)))}
+              className="w-20 border rounded-lg px-2 py-1 text-xs text-right shrink-0"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold text-gray-800">📧 Email alert</p>
+              <Toggle value={form.low_stock_email_enabled} onChange={(v) => set('low_stock_email_enabled', v)} />
+            </div>
+            {form.low_stock_email_enabled && (
+              <>
+                <input
+                  type="text"
+                  maxLength={500}
+                  placeholder="you@example.com, team@example.com"
+                  value={form.low_stock_alert_email}
+                  onChange={(e) => set('low_stock_alert_email', e.target.value)}
+                  className={INPUT}
+                />
+                <p className="text-[10px] text-gray-400 mt-1">
+                  Separate several addresses with commas. Leave empty to use the admin order email set on the server.
+                </p>
+                {status && (
+                  <ChannelNote
+                    ready={status.email_ready}
+                    note={status.email_note}
+                    readyText={`Email is set up. Alerts go to ${status.email_recipients.join(', ')}.`}
+                  />
+                )}
+              </>
+            )}
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold text-gray-800">💬 WhatsApp alert</p>
+              <Toggle value={form.low_stock_whatsapp_enabled} onChange={(v) => set('low_stock_whatsapp_enabled', v)} />
+            </div>
+            {form.low_stock_whatsapp_enabled && (
+              <>
+                <input
+                  type="tel"
+                  maxLength={50}
+                  placeholder="919876543210"
+                  value={form.low_stock_alert_whatsapp}
+                  onChange={(e) => set('low_stock_alert_whatsapp', e.target.value)}
+                  className={INPUT}
+                />
+                <p className="text-[10px] text-gray-400 mt-1">
+                  WhatsApp number with country code. A 10-digit Indian number gets 91 added. Leave empty to use the number set on the server.
+                </p>
+                {status && (
+                  <ChannelNote
+                    ready={status.whatsapp_ready}
+                    note={status.whatsapp_note}
+                    readyText={`WhatsApp is set up. Alerts go to +${status.whatsapp_recipient} using the "${status.whatsapp_template}" template.`}
+                  />
+                )}
+              </>
+            )}
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleTest}
+              disabled={dirty || sendTest.isPending}
+              className="px-3 py-1.5 text-xs font-semibold border border-primary text-primary rounded-lg hover:bg-primary/5 disabled:opacity-50"
+            >
+              {sendTest.isPending ? 'Sending…' : 'Send test alert'}
+            </button>
+            <p className="text-[10px] text-gray-400">
+              {dirty ? 'Save your changes first, then send a test.' : 'Sends the current low-stock list to the email and WhatsApp above.'}
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Inner form — receives already-loaded data as props ────────────────────────
 // Keyed on `updated_at` by the parent so it re-mounts (and re-initialises) when
 // the server data changes (e.g. after a successful save), without any useEffect.
@@ -60,6 +213,7 @@ function SettingsForm({
   const updateSettings = useUpdateSettings();
   const [activeTab, setActiveTab] = useState<Tab>('store');
   const [form, setForm] = useState<FormValues>(initial);
+  const dirty = JSON.stringify(form) !== JSON.stringify(initial);
 
   function set<K extends keyof FormValues>(key: K, value: FormValues[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -165,6 +319,74 @@ function SettingsForm({
                 </div>
                 <Toggle value={form.cod_enabled} onChange={(v) => set('cod_enabled', v)} />
               </div>
+              {form.cod_enabled && (
+                <div className="rounded-lg border border-gray-200 p-3 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-xs font-semibold text-gray-800">Ask for an advance on COD orders</p>
+                      <p className="text-[10px] text-gray-400">Customers pay part of the order online now and the rest in cash on delivery. Stops fake COD orders.</p>
+                    </div>
+                    <Toggle value={form.cod_advance_enabled} onChange={(v) => set('cod_advance_enabled', v)} />
+                  </div>
+                  {form.cod_advance_enabled && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div>
+                        <label className="text-xs font-semibold text-gray-700">Advance type</label>
+                        <select
+                          value={form.cod_advance_type}
+                          onChange={(e) => set('cod_advance_type', e.target.value as 'percent' | 'fixed')}
+                          className={INPUT}
+                        >
+                          <option value="percent">% of order total</option>
+                          <option value="fixed">Fixed amount (₹)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-xs font-semibold text-gray-700">
+                          {form.cod_advance_type === 'fixed' ? 'Advance amount (₹)' : 'Advance (%)'}
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={form.cod_advance_type === 'fixed' ? 100000 : 100}
+                          step="any"
+                          value={form.cod_advance_value}
+                          onChange={(e) => set('cod_advance_value', Number(e.target.value))}
+                          required
+                          className={INPUT}
+                        />
+                        <p className="text-[10px] text-gray-400 mt-1">Rounded up to the next rupee. Never more than the order total.</p>
+                      </div>
+                      <div>
+                        <label className="text-xs font-semibold text-gray-700">Discount for paying the advance (%)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={50}
+                          step="any"
+                          value={form.cod_advance_discount_percent}
+                          onChange={(e) => set('cod_advance_discount_percent', Number(e.target.value))}
+                          className={INPUT}
+                        />
+                        <p className="text-[10px] text-gray-400 mt-1">Taken off the products after coupons. 0 for no discount.</p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+              <div className="rounded-lg border border-gray-200 p-3">
+                <label className="text-xs font-semibold text-gray-700">Discount for paying the full amount online (%)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={50}
+                  step="any"
+                  value={form.prepaid_discount_percent}
+                  onChange={(e) => set('prepaid_discount_percent', Number(e.target.value))}
+                  className={`${INPUT} sm:max-w-[12rem]`}
+                />
+                <p className="text-[10px] text-gray-400 mt-1">Given when the customer pays the whole order through Razorpay. Taken off the products after coupons. 0 for no discount.</p>
+              </div>
               <div className="mt-3 p-3 rounded-lg bg-amber-50 border border-amber-100 text-[12px] text-amber-800 leading-relaxed">
                 <span className="font-bold">Razorpay API keys</span> are configured via{' '}
                 <code className="font-mono bg-amber-100 px-1 rounded">RAZORPAY_KEY_ID</code> and{' '}
@@ -207,6 +429,70 @@ function SettingsForm({
                   <p className="text-[10px] text-gray-400 mt-1">Charged on orders below the minimum.</p>
                 </div>
               </div>
+
+              <div className="pt-4 border-t">
+                <SectionHeader
+                  title="Where you don't deliver"
+                  desc="Tick the states and union territories you don't ship to. Shoppers there see a 'not available' message and can't place an order."
+                />
+                <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-2">
+                  {INDIAN_STATES.map((state) => {
+                    const blocked = form.blocked_states.includes(state);
+                    return (
+                      <label key={state} className="flex items-center gap-2 text-xs text-gray-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={blocked}
+                          onChange={(e) =>
+                            set(
+                              'blocked_states',
+                              e.target.checked
+                                ? [...form.blocked_states, state]
+                                : form.blocked_states.filter((s) => s !== state),
+                            )
+                          }
+                          className="h-4 w-4 accent-primary"
+                        />
+                        <span className={blocked ? 'font-semibold text-red-700' : ''}>{state}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <p className="text-[10px] text-gray-400 mt-2">
+                  {form.blocked_states.length === 0
+                    ? 'You deliver everywhere in India.'
+                    : `Not delivering to ${form.blocked_states.length} of ${INDIAN_STATES.length}.`}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'returns' && (
+            <div className="space-y-4">
+              <SectionHeader
+                title="↩️ Return Policy"
+                desc="Shown at checkout. Customers must tick “I accept” before they can place an order."
+              />
+              <div className="pt-2 flex items-center justify-between">
+                <div>
+                  <p className="text-xs font-semibold text-gray-800">Ask customers to accept the return policy</p>
+                  <p className="text-[10px] text-gray-400">When off, checkout shows no policy and no tickbox.</p>
+                </div>
+                <Toggle value={form.return_policy_enabled} onChange={(v) => set('return_policy_enabled', v)} />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-gray-700">Policy text</label>
+                <textarea
+                  rows={8}
+                  maxLength={10000}
+                  value={form.return_policy_text}
+                  onChange={(e) => set('return_policy_text', e.target.value)}
+                  className={INPUT}
+                />
+                <p className="text-[10px] text-gray-400 mt-1">
+                  Line breaks are kept. Your WhatsApp number and support email from Store Info are shown under the policy as tap-to-contact links.
+                </p>
+              </div>
             </div>
           )}
 
@@ -214,8 +500,8 @@ function SettingsForm({
           {activeTab === 'emails' && (
             <div className="space-y-4">
               <SectionHeader
-                title="📧 Email Notifications"
-                desc="Configure which events trigger operational emails."
+                title="🔔 Alerts & Notifications"
+                desc="Choose which events send emails and WhatsApp messages."
               />
               <div className="space-y-3">
                 <div className="flex items-center justify-between py-1.5">
@@ -225,13 +511,7 @@ function SettingsForm({
                   </div>
                   <Toggle value={form.notify_new_order} onChange={(v) => set('notify_new_order', v)} />
                 </div>
-                <div className="flex items-center justify-between py-1.5 border-t">
-                  <div>
-                    <p className="text-xs font-semibold text-gray-800">Low-Stock Alerts</p>
-                    <p className="text-[10px] text-gray-400">Receive an alert when product stock drops below safe levels.</p>
-                  </div>
-                  <Toggle value={form.notify_low_stock} onChange={(v) => set('notify_low_stock', v)} />
-                </div>
+                <LowStockAlertsPanel form={form} set={set} dirty={dirty} />
                 <div className="flex items-center justify-between py-1.5 border-t">
                   <div>
                     <p className="text-xs font-semibold text-gray-800">Abandoned Cart Reminders</p>
@@ -480,10 +760,20 @@ export default function SettingsAdminPage() {
           support_phone:           saved.support_phone,
           warehouse_address:       saved.warehouse_address,
           cod_enabled:             saved.cod_enabled,
+          cod_advance_enabled:     saved.cod_advance_enabled,
+          cod_advance_type:        saved.cod_advance_type,
+          cod_advance_value:       saved.cod_advance_value,
+          cod_advance_discount_percent: saved.cod_advance_discount_percent,
+          prepaid_discount_percent: saved.prepaid_discount_percent,
           free_shipping_threshold: saved.free_shipping_threshold,
           flat_shipping_rate:      saved.flat_shipping_rate,
           notify_new_order:        saved.notify_new_order,
           notify_low_stock:        saved.notify_low_stock,
+          low_stock_threshold:     saved.low_stock_threshold,
+          low_stock_email_enabled: saved.low_stock_email_enabled,
+          low_stock_whatsapp_enabled: saved.low_stock_whatsapp_enabled,
+          low_stock_alert_email:   saved.low_stock_alert_email,
+          low_stock_alert_whatsapp: saved.low_stock_alert_whatsapp,
           abandoned_cart_reminders_enabled: saved.abandoned_cart_reminders_enabled,
           abandoned_cart_delay_hours: saved.abandoned_cart_delay_hours,
           gstin: saved.gstin,
@@ -496,6 +786,9 @@ export default function SettingsAdminPage() {
           gtm_container_id: saved.gtm_container_id,
           meta_pixel_id: saved.meta_pixel_id,
           search_console_verification: saved.search_console_verification,
+          return_policy_enabled:   saved.return_policy_enabled,
+          return_policy_text:      saved.return_policy_text,
+          blocked_states:          saved.blocked_states ?? [],
           meta_title:              saved.meta_title,
           meta_description:        saved.meta_description,
           primary_color:           saved.primary_color,

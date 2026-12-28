@@ -56,6 +56,7 @@ class Settings(BaseSettings):
     WHATSAPP_API_VERSION: str = "v23.0"
     WHATSAPP_ORDER_TEMPLATE_NAME: str = "new_order_received"
     WHATSAPP_ORDER_TEMPLATE_LANGUAGE: str = "en_US"
+    WHATSAPP_LOW_STOCK_TEMPLATE_NAME: str = "low_stock_alert"
 
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587

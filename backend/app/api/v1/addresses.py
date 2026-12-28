@@ -1,13 +1,26 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import CheckoutUser, get_checkout_user, get_current_active_user
 from app.db.models import User
 from app.db.session import get_db
-from app.schemas.address import AddressCreate, AddressResponse, AddressUpdate
-from app.services import address_service
+from app.schemas.address import AddressCreate, AddressResponse, AddressUpdate, PincodeLookupResponse
+from app.services import address_service, delivery_area_service, pincode_service, settings_service
 
 router = APIRouter(prefix="/addresses", tags=["addresses"])
+
+
+@router.get("/pincode/{pincode}", response_model=PincodeLookupResponse)
+async def lookup_pincode(
+    pincode: str = Path(pattern=r"^[1-9]\d{5}$"),
+    db: AsyncSession = Depends(get_db),
+):
+    result = dict(await pincode_service.lookup(pincode))
+    store = await settings_service.get_or_create_settings(db)
+    result["serviceable"] = (
+        delivery_area_service.blocked_region(result.get("state"), pincode, store.blocked_states) is None
+    )
+    return result
 
 
 @router.get("", response_model=list[AddressResponse])

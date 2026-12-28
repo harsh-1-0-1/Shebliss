@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   ArrowDown,
   ArrowUp,
@@ -147,6 +148,13 @@ function CategoryNode({ cat, onDelete, onRename, onToggleActive, onMove, onEditI
         )}
 
         <div className="flex items-center sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0">
+          <Link
+            to={`/admin/products?category=${encodeURIComponent(cat.slug)}`}
+            className="px-1.5 py-1 text-[10px] font-bold text-gray-400 hover:text-primary transition"
+            title="See and move this category's products"
+          >
+            Products
+          </Link>
           <button
             onClick={() => setEditing(true)}
             className="p-1.5 text-gray-400 hover:text-primary transition"

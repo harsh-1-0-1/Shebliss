@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { BadgeCheck, BadgePercent, Banknote, ChevronDown, ChevronUp, CreditCard, LockKeyhole, PackageCheck, ShieldCheck } from 'lucide-react';
+import { BadgeCheck, BadgePercent, Banknote, ChevronDown, ChevronUp, CreditCard, Gift, LockKeyhole, PackageCheck, ShieldCheck } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
 import { getApiErrorDetail } from '@/lib/apiError';
 import { clearDirectCheckoutSession, readDirectCheckoutSession } from '@/lib/directCheckout';
-import type { CheckoutResponse } from '@/types';
-import { useCreateAddress } from '@/hooks/useAddresses';
+import type { Address, CheckoutDetails, CheckoutResponse } from '@/types';
+import { useAddresses, useCreateAddress } from '@/hooks/useAddresses';
+import { INDIAN_STATES, usePublicDeliveryAreas, usePublicPaymentOptions, usePublicReturnPolicy } from '@/hooks/useSettings';
+import { computePaymentTerms } from '@/lib/paymentTerms';
+import type { PaymentMethod } from '@/lib/paymentTerms';
 import { fetchDiscountQuote, useDiscountQuote } from '@/hooks/useDiscounts';
 import type { DiscountLine } from '@/hooks/useDiscounts';
 import { useAuthStore } from '@/store/authStore';
@@ -22,7 +25,69 @@ declare global {
   }
 }
 
-const states = ['Madhya Pradesh', 'Maharashtra', 'Delhi', 'Karnataka', 'Tamil Nadu', 'Telangana', 'Uttar Pradesh', 'West Bengal'];
+const states = INDIAN_STATES;
+
+const BLOCKED_PIN_RANGES: [number, number, string][] = [
+  [180, 193, 'Jammu and Kashmir'],
+  [194, 194, 'Ladakh'],
+  [737, 737, 'Sikkim'],
+  [780, 789, 'Assam'],
+  [790, 792, 'Arunachal Pradesh'],
+  [793, 794, 'Meghalaya'],
+  [795, 795, 'Manipur'],
+  [796, 796, 'Mizoram'],
+  [797, 798, 'Nagaland'],
+  [799, 799, 'Tripura'],
+];
+
+function blockedRegion(blocked: Set<string>, state: string | null | undefined, pincode: string | null | undefined): string | null {
+  if (blocked.size === 0) return null;
+  if (state && blocked.has(state)) return state;
+  const prefix = Number((pincode ?? '').slice(0, 3));
+  if ((pincode ?? '').length >= 3 && Number.isFinite(prefix)) {
+    const hit = BLOCKED_PIN_RANGES.find(([low, high, region]) => blocked.has(region) && prefix >= low && prefix <= high);
+    if (hit) return hit[2];
+  }
+  return null;
+}
+
+function notDeliverable(region: string): string {
+  return `Sorry, we don't deliver to ${region} yet.`;
+}
+
+const STATE_ALIASES: Record<string, string> = {
+  chattisgarh: 'Chhattisgarh',
+  orissa: 'Odisha',
+  pondicherry: 'Puducherry',
+  'new delhi': 'Delhi',
+  'nct of delhi': 'Delhi',
+  'dadra and nagar haveli': 'Dadra and Nagar Haveli and Daman and Diu',
+  'daman and diu': 'Dadra and Nagar Haveli and Daman and Diu',
+};
+
+function matchState(name: string | null | undefined): string | null {
+  if (!name) return null;
+  const key = name.trim().toLowerCase().replace(/\s+/g, ' ').replace(/&/g, 'and');
+  return STATE_ALIASES[key] ?? states.find((s) => s.toLowerCase() === key) ?? null;
+}
+
+function normalizePhone(value: string): string {
+  const digits = value.replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2);
+  if (digits.length === 11 && digits.startsWith('0')) return digits.slice(1);
+  return digits;
+}
+
+const PHONE_RE = /^[6-9]\d{9}$/;
+const GSTIN_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+
+type PincodeLookup = { pincode: string; checked: boolean; found: boolean; serviceable?: boolean; city?: string | null; state?: string | null };
+
+const ADDRESS_TYPES: { value: AddressFormState['addressType']; label: string }[] = [
+  { value: 'home', label: 'Home' },
+  { value: 'work', label: 'Work' },
+  { value: 'other', label: 'Other' },
+];
 
 function money(value: number) {
   return `₹${value.toFixed(2)}`;
@@ -51,10 +116,38 @@ function Field({ label, className = '', children }: { label: string; className?:
   );
 }
 
+function FieldError({ message }: { message?: string }) {
+  if (!message) return null;
+  return <p className="mt-1 text-xs text-red-600">{message}</p>;
+}
+
 function inputClass(hasError?: boolean) {
   return `h-11 w-full border bg-white px-3.5 text-sm outline-none transition placeholder:text-[#767676] focus:ring-2 ${
     hasError ? 'border-red-400 focus:border-red-400 focus:ring-red-100' : 'border-[#EFECE6] focus:border-[#C6A15E] focus:ring-[#C6A15E]/15'
   }`;
+}
+
+type PaymentSummary = {
+  discount: number;
+  discountLabel: string;
+  advance: number;
+};
+
+function PaymentLines({ payment }: { payment: PaymentSummary }) {
+  if (payment.discount <= 0) return null;
+  return (
+    <div className="flex justify-between text-emerald-700"><span>{payment.discountLabel}</span><span>-{money(payment.discount)}</span></div>
+  );
+}
+
+function AdvanceLines({ payment, total }: { payment: PaymentSummary; total: number }) {
+  if (payment.advance <= 0) return null;
+  return (
+    <div className="space-y-1 rounded-lg bg-white/70 p-2.5 text-xs">
+      <div className="flex justify-between font-semibold text-gray-900"><span>Pay now (online advance)</span><span>{money(payment.advance)}</span></div>
+      <div className="flex justify-between text-gray-600"><span>Pay on delivery (cash)</span><span>{money(Math.max(total - payment.advance, 0))}</span></div>
+    </div>
+  );
 }
 
 function optionSummary(item: CheckoutItem) {
@@ -81,11 +174,22 @@ type AddressFormState = {
   lastName: string;
   address: string;
   apartment: string;
+  landmark: string;
   city: string;
   state: string;
   pincode: string;
   phone: string;
+  altPhone: string;
+  addressType: 'home' | 'work' | 'other';
   saveInfo: boolean;
+  whatsappUpdates: boolean;
+  isGift: boolean;
+  giftMessage: string;
+  hidePrices: boolean;
+  deliveryNote: string;
+  wantGst: boolean;
+  gstin: string;
+  businessName: string;
 };
 
 const emptyForm: AddressFormState = {
@@ -96,12 +200,27 @@ const emptyForm: AddressFormState = {
   lastName: '',
   address: '',
   apartment: '',
+  landmark: '',
   city: '',
-  state: 'Madhya Pradesh',
+  state: '',
   pincode: '',
   phone: '',
+  altPhone: '',
+  addressType: 'home',
   saveInfo: false,
+  whatsappUpdates: true,
+  isGift: false,
+  giftMessage: '',
+  hidePrices: true,
+  deliveryNote: '',
+  wantGst: false,
+  gstin: '',
+  businessName: '',
 };
+
+function addressSummary(a: Address): string {
+  return [a.line1, a.line2, a.landmark, `${a.city}, ${a.state} ${a.pincode}`].filter(Boolean).join(', ');
+}
 
 function OrderSummary({
   items,
@@ -116,6 +235,7 @@ function OrderSummary({
   onCouponInputChange,
   onApplyCoupon,
   onRemoveCoupon,
+  payment,
   mobileOpen,
   setMobileOpen,
 }: {
@@ -131,6 +251,7 @@ function OrderSummary({
   onCouponInputChange: (value: string) => void;
   onApplyCoupon: () => void;
   onRemoveCoupon: () => void;
+  payment: PaymentSummary;
   mobileOpen: boolean;
   setMobileOpen: (value: boolean) => void;
 }) {
@@ -174,7 +295,9 @@ function OrderSummary({
         {discountLines.filter((d) => d.amount > 0).map((d) => (
           <div key={d.coupon_id} className="flex justify-between text-emerald-700"><span>{d.automatic ? d.label : `Discount (${d.code})`}</span><span>-{money(d.amount)}</span></div>
         ))}
+        <PaymentLines payment={payment} />
         <div className="flex justify-between border-t border-gray-200 pt-3 text-base font-bold text-gray-900"><span>Total</span><span><span className="mr-1.5 text-[11px] font-medium text-gray-500">INR</span>{money(total)}</span></div>
+        <AdvanceLines payment={payment} total={total} />
       </div>
     </div>
   );
@@ -190,7 +313,7 @@ function OrderSummary({
   );
 }
 
-function DesktopSummary({ items, subtotal, shipping, total, discount, discountLines, couponCode, couponInput, couponApplying, onCouponInputChange, onApplyCoupon, onRemoveCoupon }: {
+function DesktopSummary({ items, subtotal, shipping, total, discount, discountLines, couponCode, couponInput, couponApplying, onCouponInputChange, onApplyCoupon, onRemoveCoupon, payment }: {
   items: CheckoutItem[];
   subtotal: number;
   shipping: number;
@@ -203,6 +326,7 @@ function DesktopSummary({ items, subtotal, shipping, total, discount, discountLi
   onCouponInputChange: (value: string) => void;
   onApplyCoupon: () => void;
   onRemoveCoupon: () => void;
+  payment: PaymentSummary;
 }) {
   return (
     <aside className="sticky top-0 min-h-screen border-l border-gray-200 bg-[#f8f4ec] px-4 py-6 sm:px-6 lg:pl-10 lg:pr-4 lg:py-8">
@@ -242,11 +366,18 @@ function DesktopSummary({ items, subtotal, shipping, total, discount, discountLi
           {discountLines.filter((d) => d.amount > 0).map((d) => (
           <div key={d.coupon_id} className="flex justify-between text-emerald-700"><span>{d.automatic ? d.label : `Discount (${d.code})`}</span><span>-{money(d.amount)}</span></div>
         ))}
+          <PaymentLines payment={payment} />
           <div className="flex justify-between border-t border-gray-200 pt-3 text-base font-bold text-gray-900"><span>Total</span><span><span className="mr-1.5 text-[11px] font-medium text-gray-500">INR</span>{money(total)}</span></div>
+          <AdvanceLines payment={payment} total={total} />
         </div>
       </div>
     </aside>
   );
+}
+
+function whatsappNumber(phone: string) {
+  const digits = phone.replace(/\D/g, '');
+  return digits.length === 10 ? `91${digits}` : digits;
 }
 
 export default function CheckoutPage() {
@@ -261,12 +392,19 @@ export default function CheckoutPage() {
   const [form, setForm] = useState<AddressFormState>(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [summaryOpen, setSummaryOpen] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState<'razorpay' | 'cod'>('razorpay');
-  const [billingMode, setBillingMode] = useState<'same' | 'different'>('same');
+  const [chosenMethod, setPaymentMethod] = useState<PaymentMethod>('razorpay');
+  const [savedChoice, setSavedChoice] = useState<number | 'new' | null>(null);
+  const [pinLookup, setPinLookup] = useState<PincodeLookup | null>(null);
+  const [pinChecking, setPinChecking] = useState(false);
   const [paying, setPaying] = useState(false);
   const [couponInput, setCouponInput] = useState('');
   const [appliedCode, setAppliedCode] = useState<string | null>(null);
   const [couponApplying, setCouponApplying] = useState(false);
+  const [policyAccepted, setPolicyAccepted] = useState(false);
+  const policyRef = useRef<HTMLElement>(null);
+  const { data: returnPolicy, isError: returnPolicyError } = usePublicReturnPolicy();
+  const policyRequired = Boolean(returnPolicy?.enabled);
+  const policyLoading = !returnPolicy && !returnPolicyError;
 
   const isBuyNow = new URLSearchParams(location.search).get('mode') === 'buy-now';
   // eslint suppression: readDirectCheckoutSession reads sessionStorage, not location.search
@@ -280,8 +418,30 @@ export default function CheckoutPage() {
   const discount = quote?.discount_total ?? 0;
   const couponCode = quote?.code_applied ? appliedCode : null;
   const shipping = quote?.shipping ?? 0;
-  const total = quote ? quote.total : subtotal;
-  const addressReady = Boolean(form.address && form.city && form.state && form.pincode && form.phone);
+  const quoteTotal = quote ? quote.total : subtotal;
+  const { data: paymentOptions } = usePublicPaymentOptions();
+  const codAvailable = Boolean(paymentOptions?.cod_enabled);
+  const paymentMethod: PaymentMethod = codAvailable ? chosenMethod : 'razorpay';
+  const terms = computePaymentTerms(paymentOptions, paymentMethod, Math.max(quoteTotal - shipping, 0), shipping);
+  const total = terms.total;
+  const codAdvanceOn = Boolean(paymentOptions?.cod_advance_enabled);
+  const codPreview = computePaymentTerms(paymentOptions, 'cod', Math.max(quoteTotal - shipping, 0), shipping);
+  const prepaidPercent = paymentOptions?.prepaid_discount_percent ?? 0;
+  const codDiscountPercent = codAdvanceOn ? paymentOptions?.cod_advance_discount_percent ?? 0 : 0;
+  const payment: PaymentSummary = {
+    discount: terms.paymentDiscount,
+    discountLabel: paymentMethod === 'cod' ? `COD advance discount (${terms.discountPercent}%)` : `Prepaid discount (${terms.discountPercent}%)`,
+    advance: terms.advance,
+  };
+  const { data: deliveryAreas } = usePublicDeliveryAreas();
+  const blockedStates = useMemo(() => new Set(deliveryAreas?.blocked_states ?? []), [deliveryAreas]);
+  const { data: savedAddresses = [] } = useAddresses(Boolean(user));
+  const defaultSaved = savedAddresses.find((a) => a.is_default) ?? savedAddresses[0];
+  const selectedSavedId = savedChoice === 'new' ? null : savedChoice ?? defaultSaved?.id ?? null;
+  const selectedSaved = savedAddresses.find((a) => a.id === selectedSavedId) ?? null;
+  const addressReady = selectedSaved
+    ? true
+    : Boolean(form.address && form.city && form.state && /^\d{6}$/.test(form.pincode) && form.phone);
 
   useEffect(() => {
     firstInputRef.current?.focus();
@@ -306,7 +466,36 @@ export default function CheckoutPage() {
     }
   }, [user]);
 
-
+  useEffect(() => {
+    const pin = form.pincode.trim();
+    if (!/^[1-9]\d{5}$/.test(pin)) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setPinChecking(true);
+      try {
+        const { data } = await api.get<PincodeLookup>(`/addresses/pincode/${pin}`);
+        if (cancelled) return;
+        setPinLookup(data);
+        if (data.found) {
+          const state = matchState(data.state);
+          setForm((prev) => ({
+            ...prev,
+            city: data.city ? data.city : prev.city,
+            state: state ?? prev.state,
+          }));
+          setErrors((prev) => ({ ...prev, city: '', state: '', pincode: '' }));
+        }
+      } catch {
+        if (!cancelled) setPinLookup(null);
+      } finally {
+        if (!cancelled) setPinChecking(false);
+      }
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [form.pincode]);
 
   function set(field: keyof AddressFormState, value: string | boolean) {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -315,15 +504,34 @@ export default function CheckoutPage() {
 
   function validate() {
     const next: Record<string, string> = {};
-    if (!form.contact.trim()) next.contact = 'Enter email or mobile number';
-    if (!form.firstName.trim()) next.firstName = 'Enter first name';
-    if (!form.lastName.trim()) next.lastName = 'Enter last name';
-    if (!form.address.trim()) next.address = 'Enter address';
-    if (!form.city.trim()) next.city = 'Enter city';
-    if (!form.state.trim()) next.state = 'Select state';
-    if (!/^\d{6}$/.test(form.pincode.trim())) next.pincode = 'Enter a valid 6 digit PIN code';
-    if (!/^\d{10}$/.test(form.phone.trim())) next.phone = 'Enter a valid 10 digit phone number';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.contact.trim())) next.contact = 'Enter a valid email address';
+    if (selectedSaved) {
+      const region = blockedRegion(blockedStates, matchState(selectedSaved.state) ?? selectedSaved.state, selectedSaved.pincode);
+      if (region) next.savedAddress = notDeliverable(region);
+    } else {
+      const region = blockedRegion(blockedStates, form.state, form.pincode.trim());
+      if (region) next.pincode = notDeliverable(region);
+      if (!form.firstName.trim()) next.firstName = 'Enter first name';
+      if (!form.lastName.trim()) next.lastName = 'Enter last name';
+      if (!form.address.trim()) next.address = 'Enter house / flat number and building';
+      if (!form.city.trim()) next.city = 'Enter city';
+      if (!form.state.trim()) next.state = 'Select state';
+      if (!/^[1-9]\d{5}$/.test(form.pincode.trim())) next.pincode = 'Enter a valid 6 digit PIN code';
+      else if (region) next.pincode = notDeliverable(region);
+      else if (pinLookup && pinLookup.pincode === form.pincode.trim() && pinLookup.checked && !pinLookup.found) {
+        next.pincode = 'We could not find this PIN code. Please check it';
+      }
+      if (!PHONE_RE.test(normalizePhone(form.phone))) next.phone = 'Enter a valid 10 digit mobile number';
+      if (form.altPhone.trim() && !PHONE_RE.test(normalizePhone(form.altPhone))) next.altPhone = 'Enter a valid 10 digit mobile number';
+      if (form.altPhone.trim() && normalizePhone(form.altPhone) === normalizePhone(form.phone)) next.altPhone = 'Use a different number from the main one';
+    }
+    if (form.wantGst && !GSTIN_RE.test(form.gstin.trim().toUpperCase())) next.gstin = 'Enter a valid 15 character GSTIN';
+    if (form.wantGst && !form.businessName.trim()) next.businessName = 'Enter the registered business name';
+    if (policyRequired && !policyAccepted) next.returnPolicy = 'Please read and accept the return policy to continue';
     setErrors(next);
+    if (Object.keys(next).length === 1 && next.returnPolicy) {
+      policyRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
     return Object.keys(next).length === 0;
   }
 
@@ -354,10 +562,16 @@ export default function CheckoutPage() {
         orderPlacedRef.current = true;
         clearDirectCheckoutSession();
         if (!isBuyNow) cart.clearLocal();
-        toast.success('Payment completed');
+        toast.success(paymentMethod === 'cod' ? 'Advance paid. Your COD order is confirmed' : 'Payment completed');
         navigate(`/orders/${response.order_id}`);
       },
-      modal: { ondismiss: () => toast.error('Payment was cancelled') },
+      modal: {
+        ondismiss: () => toast.error(
+          paymentMethod === 'cod'
+            ? 'Advance not paid. Your COD order is confirmed only after the advance is paid'
+            : 'Payment was cancelled',
+        ),
+      },
     }).open();
   }
 
@@ -409,7 +623,7 @@ export default function CheckoutPage() {
         const firstName = form.firstName;
         const lastName = form.lastName;
         const fullName = `${firstName} ${lastName}`.trim();
-        const phone = form.phone;
+        const phone = normalizePhone(form.phone);
         
         await useAuthStore.getState().guestCheckoutAuth(email, fullName, phone);
         currentUser = useAuthStore.getState().user;
@@ -419,16 +633,28 @@ export default function CheckoutPage() {
         api.post('/newsletter/subscribe', { email: form.contact.trim(), source: 'checkout' }).catch(() => undefined);
       }
 
-      const savedAddress = await createAddress.mutateAsync({
+      const savedAddress = selectedSaved ?? await createAddress.mutateAsync({
         full_name: `${form.firstName} ${form.lastName}`.trim(),
-        phone: form.phone,
-        line1: form.address,
-        line2: form.apartment || null,
-        city: form.city,
+        phone: normalizePhone(form.phone),
+        line1: form.address.trim(),
+        line2: form.apartment.trim() || null,
+        landmark: form.landmark.trim() || null,
+        city: form.city.trim(),
         state: form.state,
-        pincode: form.pincode,
+        pincode: form.pincode.trim(),
+        alt_phone: form.altPhone.trim() ? normalizePhone(form.altPhone) : null,
+        address_type: form.addressType,
         is_default: form.saveInfo,
       });
+      const details: CheckoutDetails = {
+        whatsapp_updates: form.whatsappUpdates,
+        is_gift: form.isGift,
+        gift_message: form.isGift ? form.giftMessage.trim() : undefined,
+        hide_prices: form.isGift ? form.hidePrices : false,
+        delivery_instructions: form.deliveryNote.trim() || undefined,
+        gstin: form.wantGst ? form.gstin.trim().toUpperCase() : undefined,
+        business_name: form.wantGst ? form.businessName.trim() : undefined,
+      };
 
       if (isBuyNow) {
         const { data } = await api.post<CheckoutResponse>('/orders/direct-checkout', {
@@ -440,9 +666,11 @@ export default function CheckoutPage() {
           })),
           payment_method: paymentMethod,
           coupon_code: couponCode,
+          accepted_return_policy: policyAccepted,
+          details,
         });
-        if (paymentMethod === 'cod') completeCodOrder(data.order_id);
-        else await openRazorpay(data);
+        if (data.razorpay_order_data) await openRazorpay(data);
+        else completeCodOrder(data.order_id);
       } else {
         const currentCartId = useCartStore.getState().cartId;
         if (!currentCartId) throw new Error('Cart not found');
@@ -451,9 +679,11 @@ export default function CheckoutPage() {
           cart_id: currentCartId,
           payment_method: paymentMethod,
           coupon_code: couponCode,
+          accepted_return_policy: policyAccepted,
+          details,
         });
-        if (paymentMethod === 'cod') completeCodOrder(data.order_id);
-        else await openRazorpay(data);
+        if (data.razorpay_order_data) await openRazorpay(data);
+        else completeCodOrder(data.order_id);
       }
     } catch (err: unknown) {
       toast.error(getApiErrorDetail(err, 'Checkout failed'));
@@ -475,7 +705,7 @@ export default function CheckoutPage() {
         </Link>
       </header>
 
-      <OrderSummary items={items} subtotal={subtotal} shipping={shipping} total={total} discount={discount} discountLines={discountLines} couponCode={couponCode} couponInput={couponInput} couponApplying={couponApplying} onCouponInputChange={setCouponInput} onApplyCoupon={applyCoupon} onRemoveCoupon={removeCoupon} mobileOpen={summaryOpen} setMobileOpen={setSummaryOpen} />
+      <OrderSummary items={items} subtotal={subtotal} shipping={shipping} total={total} discount={discount} discountLines={discountLines} couponCode={couponCode} couponInput={couponInput} couponApplying={couponApplying} onCouponInputChange={setCouponInput} onApplyCoupon={applyCoupon} onRemoveCoupon={removeCoupon} payment={payment} mobileOpen={summaryOpen} setMobileOpen={setSummaryOpen} />
 
       <main className="mx-auto grid max-w-5xl lg:grid-cols-[minmax(0,1fr)_400px]">
         <form onSubmit={handlePay} className="px-4 py-6 sm:px-6 lg:pl-8 lg:pr-12 lg:py-8">
@@ -486,9 +716,14 @@ export default function CheckoutPage() {
                 <button type="button" onClick={openAuthModal} className="text-xs sm:text-sm font-medium text-primary underline hover:text-primary-light">Sign in</button>
               )}
             </div>
-            <Field label="Email or mobile phone number">
-              <input ref={firstInputRef} value={form.contact} onChange={(e) => set('contact', e.target.value)} className={inputClass(Boolean(errors.contact))} placeholder="Email or mobile phone number" />
+            <Field label="Email">
+              <input ref={firstInputRef} type="email" autoComplete="email" inputMode="email" value={form.contact} onChange={(e) => set('contact', e.target.value)} className={inputClass(Boolean(errors.contact))} placeholder="Email (for your order confirmation)" />
             </Field>
+            <FieldError message={errors.contact} />
+            <label className="flex items-center gap-2.5 text-xs sm:text-sm text-gray-700 select-none cursor-pointer">
+              <input type="checkbox" checked={form.whatsappUpdates} onChange={(e) => set('whatsappUpdates', e.target.checked)} className="h-4 w-4 rounded accent-primary border-gray-300 text-primary" />
+              Send me order and delivery updates on WhatsApp
+            </label>
             <label className="flex items-center gap-2.5 text-xs sm:text-sm text-gray-700 select-none cursor-pointer">
               <input type="checkbox" checked={form.newsletter} onChange={(e) => set('newsletter', e.target.checked)} className="h-4 w-4 rounded accent-primary border-gray-300 text-primary" />
               Email me with news and offers
@@ -497,29 +732,157 @@ export default function CheckoutPage() {
 
           <section className="mt-7 space-y-3">
             <h2 className="text-base sm:text-lg font-bold text-gray-900">Delivery</h2>
-            <select value={form.country} onChange={(e) => set('country', e.target.value)} className={inputClass()}>
-              <option>India</option>
-            </select>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <input value={form.firstName} onChange={(e) => set('firstName', e.target.value)} className={inputClass(Boolean(errors.firstName))} placeholder="First name" />
-              <input value={form.lastName} onChange={(e) => set('lastName', e.target.value)} className={inputClass(Boolean(errors.lastName))} placeholder="Last name" />
+            {blockedStates.size > 0 && (
+              <p className="text-xs text-gray-500">We don&apos;t deliver to {Array.from(blockedStates).join(', ')} yet.</p>
+            )}
+            {savedAddresses.length > 0 && (
+              <div className="overflow-hidden rounded-lg border border-gray-200">
+                {savedAddresses.map((a) => (
+                  <label key={a.id} className={`flex cursor-pointer items-start gap-3 border-b border-gray-200 p-3 text-sm ${selectedSavedId === a.id ? 'bg-primary/5' : 'bg-white'}`}>
+                    <input type="radio" name="saved_address" checked={selectedSavedId === a.id} onChange={() => setSavedChoice(a.id)} className="mt-0.5 h-4 w-4 accent-primary" />
+                    <span className="flex-1">
+                      <span className="font-semibold text-gray-950">{a.full_name}</span>
+                      {a.address_type && <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-gray-600">{a.address_type}</span>}
+                      <span className="mt-0.5 block text-xs text-gray-600">{addressSummary(a)}</span>
+                      <span className="block text-xs text-gray-500">{a.phone}{a.alt_phone ? ` / ${a.alt_phone}` : ''}</span>
+                    </span>
+                  </label>
+                ))}
+                {errors.savedAddress && <p className="border-b border-gray-200 bg-red-50 p-3 text-xs text-red-600">{errors.savedAddress}</p>}
+                <label className={`flex cursor-pointer items-center gap-3 p-3 text-sm ${selectedSavedId === null ? 'bg-primary/5' : 'bg-white'}`}>
+                  <input type="radio" name="saved_address" checked={selectedSavedId === null} onChange={() => setSavedChoice('new')} className="h-4 w-4 accent-primary" />
+                  <span className="font-semibold text-gray-950">Deliver to a new address</span>
+                </label>
+              </div>
+            )}
+            {!selectedSaved && (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <input autoComplete="given-name" value={form.firstName} onChange={(e) => set('firstName', e.target.value)} className={inputClass(Boolean(errors.firstName))} placeholder="First name" />
+                    <FieldError message={errors.firstName} />
+                  </div>
+                  <div>
+                    <input autoComplete="family-name" value={form.lastName} onChange={(e) => set('lastName', e.target.value)} className={inputClass(Boolean(errors.lastName))} placeholder="Last name" />
+                    <FieldError message={errors.lastName} />
+                  </div>
+                </div>
+                <div>
+                  <div className="relative">
+                    <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-gray-500">+91</span>
+                    <input type="tel" inputMode="tel" autoComplete="tel-national" value={form.phone} onChange={(e) => set('phone', e.target.value)} className={`${inputClass(Boolean(errors.phone))} pl-12`} placeholder="Mobile number (for delivery updates)" maxLength={14} />
+                  </div>
+                  <FieldError message={errors.phone} />
+                </div>
+                <div>
+                  <input inputMode="numeric" autoComplete="postal-code" value={form.pincode} onChange={(e) => set('pincode', e.target.value.replace(/\D/g, '').slice(0, 6))} className={inputClass(Boolean(errors.pincode))} placeholder="PIN code" maxLength={6} />
+                  {errors.pincode ? (
+                    <FieldError message={errors.pincode} />
+                  ) : pinChecking ? (
+                    <p className="mt-1 text-xs text-gray-500">Checking PIN code...</p>
+                  ) : pinLookup && pinLookup.pincode === form.pincode && pinLookup.checked ? (
+                    blockedRegion(blockedStates, matchState(pinLookup.state), form.pincode) ? (
+                      <p className="mt-1 text-xs font-medium text-red-600">{notDeliverable(blockedRegion(blockedStates, matchState(pinLookup.state), form.pincode) as string)}</p>
+                    ) : pinLookup.found ? (
+                      <p className="mt-1 text-xs font-medium text-emerald-700">Delivering to {[pinLookup.city, pinLookup.state].filter(Boolean).join(', ')}</p>
+                    ) : (
+                      <p className="mt-1 text-xs text-amber-700">We could not find this PIN code. Please check it.</p>
+                    )
+                  ) : null}
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <input autoComplete="address-level2" value={form.city} onChange={(e) => set('city', e.target.value)} className={inputClass(Boolean(errors.city))} placeholder="City / District" />
+                    <FieldError message={errors.city} />
+                  </div>
+                  <div>
+                    <select autoComplete="address-level1" value={form.state} onChange={(e) => set('state', e.target.value)} className={inputClass(Boolean(errors.state))}>
+                      <option value="">Select state</option>
+                      {states.map((state) => (
+                        <option key={state} value={state} disabled={blockedStates.has(state)}>
+                          {blockedStates.has(state) ? `${state} (not available)` : state}
+                        </option>
+                      ))}
+                    </select>
+                    <FieldError message={errors.state} />
+                  </div>
+                </div>
+                <div>
+                  <input autoComplete="address-line1" value={form.address} onChange={(e) => set('address', e.target.value)} className={inputClass(Boolean(errors.address))} placeholder="House / Flat no., Building, Company" />
+                  <FieldError message={errors.address} />
+                </div>
+                <input autoComplete="address-line2" value={form.apartment} onChange={(e) => set('apartment', e.target.value)} className={inputClass()} placeholder="Area, Street, Sector, Village (optional)" />
+                <input value={form.landmark} onChange={(e) => set('landmark', e.target.value)} className={inputClass()} placeholder="Landmark, e.g. near Apollo Hospital (optional)" maxLength={255} />
+                <div>
+                  <div className="relative">
+                    <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-gray-500">+91</span>
+                    <input type="tel" inputMode="tel" value={form.altPhone} onChange={(e) => set('altPhone', e.target.value)} className={`${inputClass(Boolean(errors.altPhone))} pl-12`} placeholder="Alternate mobile number (optional)" maxLength={14} />
+                  </div>
+                  <FieldError message={errors.altPhone} />
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
+                  <span className="text-gray-600">Address type:</span>
+                  {ADDRESS_TYPES.map((t) => (
+                    <button
+                      key={t.value}
+                      type="button"
+                      onClick={() => set('addressType', t.value)}
+                      className={`rounded-full border px-3 py-1 font-semibold transition ${form.addressType === t.value ? 'border-primary bg-primary text-white' : 'border-gray-200 bg-white text-gray-700 hover:border-primary'}`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+                {user && (
+                  <label className="flex items-center gap-2.5 text-xs sm:text-sm text-gray-700 select-none cursor-pointer">
+                    <input type="checkbox" checked={form.saveInfo} onChange={(e) => set('saveInfo', e.target.checked)} className="h-4 w-4 rounded accent-primary border-gray-300 text-primary" />
+                    Save this as my default address
+                  </label>
+                )}
+              </>
+            )}
+          </section>
+
+          <section className="mt-7 space-y-3">
+            <h2 className="text-base sm:text-lg font-bold text-gray-900">Gift &amp; order notes</h2>
+            <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
+              <label className="flex cursor-pointer items-center gap-3 p-3 text-sm">
+                <input type="checkbox" checked={form.isGift} onChange={(e) => set('isGift', e.target.checked)} className="h-4 w-4 accent-primary" />
+                <span className="flex-1 font-semibold text-gray-950">This order is a gift</span>
+                <Gift className="h-5 w-5 text-primary" />
+              </label>
+              {form.isGift && (
+                <div className="space-y-3 border-t border-gray-100 p-3">
+                  <div>
+                    <textarea value={form.giftMessage} onChange={(e) => set('giftMessage', e.target.value)} rows={3} maxLength={300} className={`${inputClass()} h-auto resize-none py-2.5`} placeholder="Gift message for the card (optional)" />
+                    <p className="mt-1 text-right text-[11px] text-gray-400">{form.giftMessage.length}/300</p>
+                  </div>
+                  <label className="flex cursor-pointer items-center gap-2.5 text-xs sm:text-sm text-gray-700">
+                    <input type="checkbox" checked={form.hidePrices} onChange={(e) => set('hidePrices', e.target.checked)} className="h-4 w-4 accent-primary" />
+                    Don&apos;t put the invoice or prices inside the package
+                  </label>
+                </div>
+              )}
+              <div className="border-t border-gray-100 p-3">
+                <textarea value={form.deliveryNote} onChange={(e) => set('deliveryNote', e.target.value)} rows={2} maxLength={300} className={`${inputClass()} h-auto resize-none py-2.5`} placeholder="Delivery instructions, e.g. call before delivery, leave with security (optional)" />
+              </div>
+              <label className="flex cursor-pointer items-center gap-3 border-t border-gray-100 p-3 text-sm">
+                <input type="checkbox" checked={form.wantGst} onChange={(e) => set('wantGst', e.target.checked)} className="h-4 w-4 accent-primary" />
+                <span className="flex-1 font-semibold text-gray-950">I need a GST invoice <span className="ml-1 text-xs font-normal text-gray-500">(for business purchases)</span></span>
+              </label>
+              {form.wantGst && (
+                <div className="grid gap-3 border-t border-gray-100 p-3 sm:grid-cols-2">
+                  <div>
+                    <input value={form.gstin} onChange={(e) => set('gstin', e.target.value.toUpperCase().replace(/\s/g, ''))} maxLength={15} className={inputClass(Boolean(errors.gstin))} placeholder="GSTIN" />
+                    <FieldError message={errors.gstin} />
+                  </div>
+                  <div>
+                    <input value={form.businessName} onChange={(e) => set('businessName', e.target.value)} maxLength={255} className={inputClass(Boolean(errors.businessName))} placeholder="Registered business name" />
+                    <FieldError message={errors.businessName} />
+                  </div>
+                </div>
+              )}
             </div>
-            <input value={form.address} onChange={(e) => set('address', e.target.value)} className={inputClass(Boolean(errors.address))} placeholder="Address" />
-            <input value={form.apartment} onChange={(e) => set('apartment', e.target.value)} className={inputClass()} placeholder="Apartment, suite, etc. (optional)" />
-            <div className="grid gap-3 sm:grid-cols-2">
-              <input value={form.city} onChange={(e) => set('city', e.target.value)} className={inputClass(Boolean(errors.city))} placeholder="City" />
-              <select value={form.state} onChange={(e) => set('state', e.target.value)} className={inputClass(Boolean(errors.state))}>
-                {states.map((state) => <option key={state}>{state}</option>)}
-              </select>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <input inputMode="numeric" value={form.pincode} onChange={(e) => set('pincode', e.target.value)} className={inputClass(Boolean(errors.pincode))} placeholder="PIN code" maxLength={6} />
-              <input inputMode="tel" value={form.phone} onChange={(e) => set('phone', e.target.value)} className={inputClass(Boolean(errors.phone))} placeholder="Phone" maxLength={10} />
-            </div>
-            <label className="flex items-center gap-2.5 text-xs sm:text-sm text-gray-700 select-none cursor-pointer">
-              <input type="checkbox" checked={form.saveInfo} onChange={(e) => set('saveInfo', e.target.checked)} className="h-4 w-4 rounded accent-primary border-gray-300 text-primary" />
-              Save this information for next time
-            </label>
           </section>
 
           <section className="mt-7 space-y-3">
@@ -542,39 +905,81 @@ export default function CheckoutPage() {
             <div className="overflow-hidden rounded-lg border border-gray-200">
               <label className={`flex cursor-pointer items-start gap-3 border-b border-gray-200 p-3 text-sm ${paymentMethod === 'razorpay' ? 'border-primary bg-primary/5' : 'bg-white'}`}>
                 <input type="radio" name="payment_method" checked={paymentMethod === 'razorpay'} onChange={() => setPaymentMethod('razorpay')} className="mt-0.5 h-4 w-4 accent-primary" />
-                <span className="flex-1 font-bold text-gray-950">Razorpay Secure <span className="text-xs text-gray-500 font-normal ml-1.5">(UPI, Cards, NetBanking, Wallets)</span></span>
+                <span className="flex-1 font-bold text-gray-950">
+                  Razorpay Secure <span className="text-xs text-gray-500 font-normal ml-1.5">(UPI, Cards, NetBanking, Wallets)</span>
+                  {prepaidPercent > 0 && (
+                    <span className="mt-1 block text-xs font-semibold text-emerald-700">Pay online and save {prepaidPercent}%</span>
+                  )}
+                </span>
                 <CreditCard className="text-primary h-5 w-5" />
               </label>
-              <label className={`flex cursor-pointer items-start gap-3 p-3 text-sm ${paymentMethod === 'cod' ? 'border-primary bg-primary/5' : 'bg-white'}`}>
-                <input type="radio" name="payment_method" checked={paymentMethod === 'cod'} onChange={() => setPaymentMethod('cod')} className="mt-0.5 h-4 w-4 accent-primary" />
-                <span className="flex-1 font-bold text-gray-950">Cash on Delivery <span className="text-xs text-gray-500 font-normal ml-1.5">(Pay when your order arrives)</span></span>
-                <Banknote className="text-primary h-5 w-5" />
-              </label>
+              {codAvailable && (
+                <label className={`flex cursor-pointer items-start gap-3 p-3 text-sm ${paymentMethod === 'cod' ? 'border-primary bg-primary/5' : 'bg-white'}`}>
+                  <input type="radio" name="payment_method" checked={paymentMethod === 'cod'} onChange={() => setPaymentMethod('cod')} className="mt-0.5 h-4 w-4 accent-primary" />
+                  <span className="flex-1 font-bold text-gray-950">
+                    Cash on Delivery{' '}
+                    <span className="text-xs text-gray-500 font-normal ml-1.5">
+                      {codAdvanceOn && codPreview.advance > 0
+                        ? `(Pay ${money(codPreview.advance)} advance online, rest on delivery)`
+                        : '(Pay when your order arrives)'}
+                    </span>
+                    {codDiscountPercent > 0 && (
+                      <span className="mt-1 block text-xs font-semibold text-emerald-700">Save {codDiscountPercent}% when you pay the advance</span>
+                    )}
+                  </span>
+                  <Banknote className="text-primary h-5 w-5" />
+                </label>
+              )}
               <div className="bg-gray-50 p-4 text-center text-xs text-gray-600">
                 {paymentMethod === 'razorpay'
                   ? 'You’ll be redirected to Razorpay Secure to complete your purchase.'
-                  : 'Your order will be placed now. Payment will be collected at delivery.'}
+                  : terms.advance > 0
+                    ? `Pay ${money(terms.advance)} now on Razorpay Secure to confirm your order. Pay the remaining ${money(Math.max(total - terms.advance, 0))} in cash at delivery.`
+                    : 'Your order will be placed now. Payment will be collected at delivery.'}
               </div>
             </div>
           </section>
 
-          <section className="mt-7 space-y-3">
-            <h2 className="text-base sm:text-lg font-bold text-gray-900">Billing address</h2>
-            <div className="overflow-hidden rounded-lg border border-gray-200">
-              <label className={`flex cursor-pointer items-center gap-3 border-b border-gray-200 p-3 text-sm cursor-pointer ${billingMode === 'same' ? 'border-primary bg-primary/5' : ''}`}>
-                <input type="radio" checked={billingMode === 'same'} onChange={() => setBillingMode('same')} className="h-4 w-4 accent-primary" />
-                <span className="font-semibold text-gray-950">Same as shipping address</span>
+          {returnPolicy?.enabled && (
+            <section ref={policyRef} className="mt-7 space-y-3">
+              <h2 className="text-base sm:text-lg font-bold text-gray-900">Return policy</h2>
+              <div className={`rounded-lg border p-4 ${errors.returnPolicy ? 'border-red-400' : 'border-gray-200'} bg-white`}>
+                <p className="max-h-48 overflow-y-auto whitespace-pre-line text-xs sm:text-sm leading-relaxed text-gray-700">{returnPolicy.text}</p>
+                {(returnPolicy.support_phone || returnPolicy.support_email) && (
+                  <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold text-primary">
+                    {returnPolicy.support_phone && (
+                      <a href={`https://wa.me/${whatsappNumber(returnPolicy.support_phone)}`} target="_blank" rel="noopener noreferrer" className="hover:underline">
+                        WhatsApp: {returnPolicy.support_phone}
+                      </a>
+                    )}
+                    {returnPolicy.support_email && (
+                      <a href={`mailto:${returnPolicy.support_email}`} className="hover:underline">Email: {returnPolicy.support_email}</a>
+                    )}
+                  </div>
+                )}
+              </div>
+              <label className="flex cursor-pointer items-start gap-3 text-sm text-gray-800">
+                <input
+                  type="checkbox"
+                  checked={policyAccepted}
+                  onChange={(e) => {
+                    setPolicyAccepted(e.target.checked);
+                    if (e.target.checked) setErrors((prev) => ({ ...prev, returnPolicy: '' }));
+                  }}
+                  className="mt-0.5 h-4 w-4 accent-primary"
+                />
+                <span>I have read and accept the return policy.</span>
               </label>
-              <label className={`flex cursor-pointer items-center gap-3 p-3 text-sm cursor-pointer ${billingMode === 'different' ? 'border-primary bg-primary/5' : ''}`}>
-                <input type="radio" checked={billingMode === 'different'} onChange={() => setBillingMode('different')} className="h-4 w-4 accent-primary" />
-                <span className="font-semibold text-gray-950">Use a different billing address</span>
-              </label>
-            </div>
-            {billingMode === 'different' && <div className="rounded-lg bg-gray-50 p-3.5 text-xs text-gray-600">Billing form can reuse the same fields and API once separate billing storage is added.</div>}
-          </section>
+              {errors.returnPolicy && <p className="text-xs text-red-600">{errors.returnPolicy}</p>}
+            </section>
+          )}
 
-          <button disabled={paying || createAddress.isPending} className="mt-6 h-12 w-full bg-[#1A1A1A] text-[12px] font-bold tracking-[0.16em] uppercase text-[#F9F8F6] transition hover:bg-[#2B2421] disabled:cursor-not-allowed disabled:opacity-60 active:scale-[0.99]">
-            {paying || createAddress.isPending ? 'Processing...' : paymentMethod === 'cod' ? 'Place COD Order' : 'Pay Now'}
+          <button disabled={paying || createAddress.isPending || policyLoading} className="mt-6 h-12 w-full bg-[#1A1A1A] text-[12px] font-bold tracking-[0.16em] uppercase text-[#F9F8F6] transition hover:bg-[#2B2421] disabled:cursor-not-allowed disabled:opacity-60 active:scale-[0.99]">
+            {paying || createAddress.isPending
+              ? 'Processing...'
+              : paymentMethod === 'cod'
+                ? terms.advance > 0 ? `Pay ${money(terms.advance)} advance` : 'Place COD Order'
+                : 'Pay Now'}
           </button>
 
           <section className="mt-8 space-y-4 border-t border-gray-100 pt-6">
@@ -601,7 +1006,7 @@ export default function CheckoutPage() {
         </form>
 
         <div className="hidden lg:block">
-          <DesktopSummary items={items} subtotal={subtotal} shipping={shipping} total={total} discount={discount} discountLines={discountLines} couponCode={couponCode} couponInput={couponInput} couponApplying={couponApplying} onCouponInputChange={setCouponInput} onApplyCoupon={applyCoupon} onRemoveCoupon={removeCoupon} />
+          <DesktopSummary items={items} subtotal={subtotal} shipping={shipping} total={total} discount={discount} discountLines={discountLines} couponCode={couponCode} couponInput={couponInput} couponApplying={couponApplying} onCouponInputChange={setCouponInput} onApplyCoupon={applyCoupon} onRemoveCoupon={removeCoupon} payment={payment} />
         </div>
       </main>
 

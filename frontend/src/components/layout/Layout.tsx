@@ -61,7 +61,7 @@ export default function Layout() {
     <div className="flex flex-col min-h-screen overflow-x-clip" style={{ backgroundColor: '#F9F8F6' }}>
       {!isAdminPath && <AnnouncementBar />}
       <Navbar />
-      <main className="flex-1 pb-16 md:pb-0">
+      <main className="flex-1">
         <Outlet />
       </main>
       {!isAdminPath && <Footer />}
