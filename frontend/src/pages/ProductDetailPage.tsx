@@ -193,7 +193,7 @@ function MobileGallery({
   const trackRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const list = images.length ? images : [PLACEHOLDER_IMAGE];
-  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const EASING = 'transform 380ms cubic-bezier(0.25, 0.46, 0.45, 0.94)';
 
@@ -248,6 +248,11 @@ function MobileGallery({
   }
 
   function handleTouchStart(e: React.TouchEvent) {
+    if (e.touches.length > 1) {
+      if (gestureIntent.current === 'h') settle(activeIndex);
+      gestureIntent.current = 'v';
+      return;
+    }
     touchStartX.current = e.touches[0].clientX;
     touchStartY.current = e.touches[0].clientY;
     touchDeltaX.current = 0;
@@ -261,6 +266,11 @@ function MobileGallery({
 
   function handleTouchMove(e: React.TouchEvent) {
     if (!containerRef.current || !trackRef.current) return;
+    if (e.touches.length > 1) {
+      if (gestureIntent.current === 'h') settle(activeIndex);
+      gestureIntent.current = 'v';
+      return;
+    }
 
     const dx = e.touches[0].clientX - touchStartX.current;
     const dy = e.touches[0].clientY - touchStartY.current;
@@ -328,7 +338,7 @@ function MobileGallery({
     <div
       className="relative overflow-hidden rounded-2xl"
       ref={containerRef}
-      style={{ touchAction: 'pan-y' }}
+      style={{ touchAction: 'pan-y pinch-zoom' }}
       // aria: region label + roledescription so screen readers announce "Image carousel"
       role="region"
       aria-label={`Product images, ${list.length} total`}
@@ -364,7 +374,7 @@ function MobileGallery({
               sizes="100vw"
               loading={i === 0 ? 'eager' : 'lazy'}
               fetchPriority={i === 0 ? 'high' : 'auto'}
-              onClick={() => setLightboxSrc(img)}
+              onClick={() => setLightboxIndex(i)}
             />
           </div>
         ))}
@@ -396,15 +406,21 @@ function MobileGallery({
 
       {/* Tap image or this button to open the fullscreen zoom viewer */}
       <button
-        onClick={() => setLightboxSrc(list[activeIndex])}
+        onClick={() => setLightboxIndex(activeIndex)}
         className="absolute bottom-3 right-3 z-10 flex items-center gap-1.5 px-3 py-2 rounded-full bg-white/85 backdrop-blur-sm text-[11px] font-bold tracking-[0.12em] uppercase text-gray-800 hover:bg-white transition-colors"
         aria-label="Zoom in"
       >
         <ZoomIn size={14} /> Zoom
       </button>
 
-      {lightboxSrc && (
-        <ImageLightbox src={lightboxSrc} alt={`Product image ${activeIndex + 1}`} onClose={() => setLightboxSrc(null)} />
+      {lightboxIndex !== null && (
+        <ImageLightbox
+          images={list}
+          startIndex={lightboxIndex}
+          alt="Product image"
+          onClose={() => setLightboxIndex(null)}
+          onIndexChange={onActiveChange}
+        />
       )}
     </div>
   );
@@ -420,7 +436,7 @@ function DesktopGallery({
   onActiveChange: (i: number) => void;
 }) {
   const list = images.length ? images : [PLACEHOLDER_IMAGE];
-  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   return (
     <div className="space-y-3">
@@ -434,7 +450,7 @@ function DesktopGallery({
         </div>
         {/* Zoom hint + open viewer */}
         <button
-          onClick={() => setLightboxSrc(list[activeIndex])}
+          onClick={() => setLightboxIndex(activeIndex)}
           className="absolute top-3 right-3 z-10 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/85 backdrop-blur-sm text-[11px] font-bold tracking-[0.12em] uppercase text-gray-800 hover:bg-white transition-colors"
         >
           <ZoomIn size={13} /> Zoom
@@ -454,8 +470,14 @@ function DesktopGallery({
         </div>
       )}
 
-      {lightboxSrc && (
-        <ImageLightbox src={lightboxSrc} alt="Product" onClose={() => setLightboxSrc(null)} />
+      {lightboxIndex !== null && (
+        <ImageLightbox
+          images={list}
+          startIndex={lightboxIndex}
+          alt="Product image"
+          onClose={() => setLightboxIndex(null)}
+          onIndexChange={onActiveChange}
+        />
       )}
     </div>
   );

@@ -29,6 +29,7 @@ from app.schemas.content import InvoiceTax
 from app.schemas.newsletter import NewsletterListResponse
 from app.schemas.order import (
     AdminOrderResponse,
+    AdminOrderSummaryResponse,
     OrderFulfilRequest,
     OrderNoteRequest,
     OrderRefundRequest,
@@ -164,7 +165,7 @@ async def list_orders(
     orders, total = await admin_order_service.list_orders(db, page=page, limit=limit, **filters)
     pages = math.ceil(total / limit) if total else 0
     return {
-        "items": [OrderResponse.model_validate(o) for o in orders],
+        "items": [AdminOrderSummaryResponse.model_validate(o) for o in orders],
         "total": total,
         "page": page,
         "pages": pages,

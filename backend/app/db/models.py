@@ -589,6 +589,8 @@ class StoreSettings(Base):
     cod_advance_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     cod_advance_type: Mapped[str] = mapped_column(String(10), nullable=False, default="percent")
     cod_advance_value: Mapped[float] = mapped_column(Float, nullable=False, default=10.0)
+    cod_advance_threshold: Mapped[float] = mapped_column(Float, nullable=False, default=500.0)
+    cod_advance_above_amount: Mapped[float] = mapped_column(Float, nullable=False, default=100.0)
     cod_advance_discount_percent: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     prepaid_discount_percent: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
 

@@ -35,6 +35,7 @@ import { formatSelectedOptions } from '@/lib/variantDisplay';
 import { PLACEHOLDER_IMAGE } from '@/lib/branding';
 import Spinner from '@/components/ui/Spinner';
 import type { AdminOrder } from '@/types';
+import { orderProductSales, orderProfit } from '@/lib/orderProfit';
 import {
   ORDER_STATUS_COLORS,
   advanceDue,
@@ -348,6 +349,9 @@ export default function OrderDetailAdminPage() {
                     <div className="text-right text-sm shrink-0">
                       <p className="text-gray-500 text-xs">{formatMoney(item.unit_price)} × {item.quantity}</p>
                       <p className="font-semibold text-gray-900">{formatMoney(item.unit_price * item.quantity)}</p>
+                      <p className={`text-[11px] ${item.unit_cost == null ? 'text-amber-700' : 'text-gray-400'}`}>
+                        {item.unit_cost == null ? 'No cost price' : `Cost ${formatMoney(item.unit_cost * item.quantity)}`}
+                      </p>
                     </div>
                   </div>
                 );
@@ -421,6 +425,30 @@ export default function OrderDetailAdminPage() {
                 </button>
               )}
             </div>
+          </Card>
+
+          <Card title="Cost and profit">
+            <dl className="text-sm space-y-1.5">
+              <div className="flex justify-between"><dt className="text-gray-500">Selling price (products, after discounts{order.partial_refund_amount ? ' and refunds' : ''})</dt><dd>{formatMoney(orderProductSales(order))}</dd></div>
+              <div className="flex justify-between"><dt className="text-gray-500">Cost price</dt><dd>{order.cost_total != null ? formatMoney(order.cost_total) : '—'}</dd></div>
+              {(() => {
+                const profit = orderProfit(order);
+                return profit == null ? null : (
+                  <div className="flex justify-between font-bold pt-1.5 border-t">
+                    <dt>Profit</dt>
+                    <dd className={profit < 0 ? 'text-red-600' : 'text-emerald-700'}>
+                      {formatMoney(profit)}
+                      {orderProductSales(order) > 0 && <span className="ml-1.5 text-xs font-semibold text-gray-500">{Math.round((profit / orderProductSales(order)) * 1000) / 10}%</span>}
+                    </dd>
+                  </div>
+                );
+              })()}
+            </dl>
+            {!!order.items_missing_cost && (
+              <p className="mt-2 text-[11px] text-amber-700">{order.items_missing_cost} piece{order.items_missing_cost === 1 ? '' : 's'} in this order {order.items_missing_cost === 1 ? 'has' : 'have'} no cost price, so profit can't be worked out. Add a cost per item to the product.</p>
+            )}
+            {order.status === 'cancelled' && <p className="mt-2 text-[11px] text-gray-500">Cancelled orders make no profit.</p>}
+            <p className="mt-2 text-[11px] text-gray-400">Shipping charged is left out. Courier and gateway fees are not taken off.</p>
           </Card>
 
           <Timeline order={order} />

@@ -23,6 +23,8 @@ class StoreSettingsOut(BaseModel):
     cod_advance_enabled: bool = False
     cod_advance_type: str = "percent"
     cod_advance_value: float = 10.0
+    cod_advance_threshold: float = 500.0
+    cod_advance_above_amount: float = 100.0
     cod_advance_discount_percent: float = 0.0
     prepaid_discount_percent: float = 0.0
     free_shipping_threshold: int
@@ -67,6 +69,8 @@ class StoreSettingsUpdate(BaseModel):
     cod_advance_enabled: bool | None = None
     cod_advance_type: Literal["percent", "fixed"] | None = None
     cod_advance_value: float | None = Field(None, ge=0, le=100000)
+    cod_advance_threshold: float | None = Field(None, ge=0, le=1000000)
+    cod_advance_above_amount: float | None = Field(None, ge=0, le=100000)
     cod_advance_discount_percent: float | None = Field(None, ge=0, le=50)
     prepaid_discount_percent: float | None = Field(None, ge=0, le=50)
     free_shipping_threshold: int | None = Field(None, ge=0)
@@ -172,6 +176,8 @@ class PublicPaymentOptions(BaseModel):
     cod_advance_enabled: bool
     cod_advance_type: str
     cod_advance_value: float
+    cod_advance_threshold: float
+    cod_advance_above_amount: float
     cod_advance_discount_percent: float
     prepaid_discount_percent: float
 

@@ -11,6 +11,8 @@ export interface StoreSettings {
   cod_advance_enabled: boolean;
   cod_advance_type: 'percent' | 'fixed';
   cod_advance_value: number;
+  cod_advance_threshold: number;
+  cod_advance_above_amount: number;
   cod_advance_discount_percent: number;
   prepaid_discount_percent: number;
   free_shipping_threshold: number;
@@ -127,6 +129,8 @@ export interface PublicPaymentOptions {
   cod_advance_enabled: boolean;
   cod_advance_type: 'percent' | 'fixed';
   cod_advance_value: number;
+  cod_advance_threshold: number;
+  cod_advance_above_amount: number;
   cod_advance_discount_percent: number;
   prepaid_discount_percent: number;
 }

@@ -370,6 +370,34 @@ function SettingsForm({
                         />
                         <p className="text-[10px] text-gray-400 mt-1">Taken off the products after coupons. 0 for no discount.</p>
                       </div>
+                      <div>
+                        <label className="text-xs font-semibold text-gray-700">For orders above (₹)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          step="any"
+                          value={form.cod_advance_threshold}
+                          onChange={(e) => set('cod_advance_threshold', Number(e.target.value))}
+                          className={INPUT}
+                        />
+                        <p className="text-[10px] text-gray-400 mt-1">0 to always use the advance above.</p>
+                      </div>
+                      <div>
+                        <label className="text-xs font-semibold text-gray-700">Advance for those orders (₹)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          step="any"
+                          value={form.cod_advance_above_amount}
+                          onChange={(e) => set('cod_advance_above_amount', Number(e.target.value))}
+                          className={INPUT}
+                        />
+                      </div>
+                      <p className="sm:col-span-3 text-[11px] text-gray-500">
+                        {form.cod_advance_threshold > 0
+                          ? `Orders up to ₹${form.cod_advance_threshold}: ${form.cod_advance_type === 'fixed' ? `₹${form.cod_advance_value}` : `${form.cod_advance_value}% of the total`} advance. Orders above ₹${form.cod_advance_threshold}: ₹${form.cod_advance_above_amount} advance.`
+                          : `Every COD order: ${form.cod_advance_type === 'fixed' ? `₹${form.cod_advance_value}` : `${form.cod_advance_value}% of the total`} advance.`}
+                      </p>
                     </div>
                   )}
                 </div>
@@ -762,6 +790,8 @@ export default function SettingsAdminPage() {
           cod_enabled:             saved.cod_enabled,
           cod_advance_enabled:     saved.cod_advance_enabled,
           cod_advance_type:        saved.cod_advance_type,
+          cod_advance_threshold:   saved.cod_advance_threshold,
+          cod_advance_above_amount: saved.cod_advance_above_amount,
           cod_advance_value:       saved.cod_advance_value,
           cod_advance_discount_percent: saved.cod_advance_discount_percent,
           prepaid_discount_percent: saved.prepaid_discount_percent,

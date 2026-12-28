@@ -11,6 +11,11 @@ from app.utils.variant_pricing import option_ids_from_selection, unit_cost_for, 
 MISSING_COST_LIST_LIMIT = 50
 
 
+def _first_combo(product: Product) -> list[str]:
+    groups = (product.variants or {}).get("variant_groups") or []
+    return [str(g["options"][0]["id"]) for g in groups if g.get("options")]
+
+
 def _stock_lines(product: Product) -> list[tuple[list[str], int]]:
     stock_map = (product.variants or {}).get("stock_map")
     if isinstance(stock_map, dict) and (product.variants or {}).get("variant_groups"):
@@ -31,7 +36,19 @@ async def get_inventory_value(db: AsyncSession) -> dict:
         "hidden_units": 0,
     }
     missing: list[dict] = []
+    catalog = {"price": 0.0, "cost": 0.0, "costed_price": 0.0, "missing": 0, "hidden": 0}
     for product in products:
+        first = _first_combo(product)
+        price = unit_price_for(product, first)
+        cost = unit_cost_for(product, first)
+        catalog["price"] += price
+        if not product.is_active:
+            catalog["hidden"] += 1
+        if cost is None:
+            catalog["missing"] += 1
+        else:
+            catalog["cost"] += cost
+            catalog["costed_price"] += price
         units = 0
         missing_units = 0
         for option_ids, qty in _stock_lines(product):
@@ -71,6 +88,12 @@ async def get_inventory_value(db: AsyncSession) -> dict:
         "missing_cost_units": totals["missing_cost_units"],
         "missing_cost_retail_value": round(totals["missing_cost_retail_value"], 2),
         "missing_cost_items": missing[:MISSING_COST_LIST_LIMIT],
+        "product_count": len(products),
+        "hidden_products": catalog["hidden"],
+        "catalog_price_total": round(catalog["price"], 2),
+        "catalog_cost_total": round(catalog["cost"], 2),
+        "catalog_costed_price_total": round(catalog["costed_price"], 2),
+        "catalog_missing_cost": catalog["missing"],
     }
 
 

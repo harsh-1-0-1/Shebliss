@@ -4,6 +4,7 @@ import { Download, Loader2, Search, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { downloadOrdersCsv, useAdminOrders, type AdminOrderFilters } from '@/hooks/useAdmin';
 import type { Order } from '@/types';
+import { orderProfit } from '@/lib/orderProfit';
 import {
   ORDER_STATUS_COLORS,
   customerName,
@@ -157,6 +158,8 @@ export default function OrdersAdminPage() {
                 <th className="px-4 py-3 font-semibold text-xs">Date</th>
                 <th className="px-4 py-3 font-semibold text-xs">Customer</th>
                 <th className="px-4 py-3 font-semibold text-xs">Total</th>
+                <th className="px-4 py-3 font-semibold text-xs">Cost</th>
+                <th className="px-4 py-3 font-semibold text-xs">Profit</th>
                 <th className="px-4 py-3 font-semibold text-xs">Payment</th>
                 <th className="px-4 py-3 font-semibold text-xs">Status</th>
                 <th className="px-4 py-3 font-semibold text-xs">Items</th>
@@ -164,9 +167,9 @@ export default function OrdersAdminPage() {
             </thead>
             <tbody>
               {isLoading ? (
-                <tr><td colSpan={7} className="px-4 py-12 text-center text-gray-400">Loading orders...</td></tr>
+                <tr><td colSpan={9} className="px-4 py-12 text-center text-gray-400">Loading orders...</td></tr>
               ) : !data?.items.length ? (
-                <tr><td colSpan={7} className="px-4 py-12 text-center text-gray-400">No orders match these filters.</td></tr>
+                <tr><td colSpan={9} className="px-4 py-12 text-center text-gray-400">No orders match these filters.</td></tr>
               ) : (
                 data.items.map((o) => (
                   <tr key={o.id} onClick={() => open(o)} className="border-b last:border-0 hover:bg-gray-50 cursor-pointer">
@@ -179,6 +182,18 @@ export default function OrdersAdminPage() {
                       {o.address?.city && <span className="block text-[11px] text-gray-400">{o.address.city}</span>}
                     </td>
                     <td className="px-4 py-3 font-semibold text-gray-900">{formatMoney(o.total_amount)}</td>
+                    <td className="px-4 py-3 text-xs text-gray-600">
+                      {o.cost_total != null ? formatMoney(o.cost_total) : '—'}
+                      {!!o.items_missing_cost && <span className="block text-[10px] text-amber-700">{o.items_missing_cost} without cost</span>}
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      {(() => {
+                        const profit = orderProfit(o);
+                        return profit == null ? <span className="text-gray-400">—</span> : (
+                          <span className={profit < 0 ? 'text-red-600 font-semibold' : 'text-emerald-700 font-semibold'}>{formatMoney(profit)}</span>
+                        );
+                      })()}
+                    </td>
                     <td className="px-4 py-3">
                       <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border capitalize ${paymentBadgeClass(o)}`}>{paymentLabel(o)}</span>
                     </td>
