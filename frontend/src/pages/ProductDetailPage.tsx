@@ -778,7 +778,7 @@ export default function ProductDetailPage() {
 
   return (
     <div ref={galleryRef} className="pb-32 md:pb-0 scroll-mt-[100px] sm:scroll-mt-[110px] lg:scroll-mt-[120px]">
-      <title>{`${product.name} | Shebliss`}</title>
+      <title>{`${product.name} | Shebliss Fashion`}</title>
       {/* Mobile image gallery */}
       <div className="md:hidden">
         <MobileGallery images={galleryImages} activeIndex={galleryActive} onActiveChange={setGalleryActive} />

@@ -118,7 +118,7 @@ export default function AboutSection() {
               className="leading-[1.85] mb-6"
               style={{ fontSize: '17px', color: '#2C2C2A' }}
             >
-              Shebliss brings the romance of traditional Indian craftsmanship to
+              Shebliss Fashion brings the romance of traditional Indian craftsmanship to
               modern, everyday wear. From{' '}
               <A to="/products?category=jumkas">kundan jumkas</A> and{' '}
               <A to="/products?category=choker-sets">temple choker sets</A> to{' '}

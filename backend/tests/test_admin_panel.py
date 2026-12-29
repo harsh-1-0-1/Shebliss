@@ -130,7 +130,7 @@ async def test_status_change_sends_customer_email(client: AsyncClient, monkeypat
 
 async def test_new_order_creates_notifications_and_counts(client: AsyncClient):
     admin = await _register_and_make_admin(client)
-    order_id, product, _ = await _place_cod_order(client, admin, stock=6, quantity=2)
+    order_id, product, _ = await _place_cod_order(client, admin, stock=2, quantity=2)
 
     notes = await client.get("/api/v1/admin/notifications", headers=_auth(admin))
     assert notes.status_code == 200
@@ -535,13 +535,13 @@ async def test_product_export_csv(client: AsyncClient):
 async def test_inventory_list_low_stock_and_update(client: AsyncClient):
     admin = await _register_and_make_admin(client)
     product = await _seed_product_and_category(client, admin, stock=50)
-    variant_id = await _seed_variant_product(product["id"], {"s": 1, "l": 40})
+    variant_id = await _seed_variant_product(product["id"], {"s": 0, "l": 40})
 
     full = await client.get("/api/v1/admin/inventory", headers=_auth(admin))
     assert full.status_code == 200
     rows = {r["id"]: r for r in full.json()["items"]}
     assert rows[variant_id]["variants"] == [
-        {"key": "s", "label": "Small", "stock": 1},
+        {"key": "s", "label": "Small", "stock": 0},
         {"key": "l", "label": "Large", "stock": 40},
     ]
 

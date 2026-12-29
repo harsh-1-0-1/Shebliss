@@ -1,12 +1,14 @@
 import { WhatsAppIcon } from '@/components/layout/Navbar/WhatsAppIcon';
-import { WHATSAPP_NUMBER } from '@/components/layout/Navbar/navData';
+import { useWhatsAppNumber } from '@/components/layout/Navbar/navData';
 import { useWhatsAppBottomClass } from '@/store/useFloatingUi';
 
 export default function FloatingWhatsAppButton() {
   const mobileBottom = useWhatsAppBottomClass();
+  const whatsAppNumber = useWhatsAppNumber();
+  if (!whatsAppNumber) return null;
   return (
     <a
-      href={`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent('Hi Shebliss! I have a question about a product.')}`}
+      href={`https://wa.me/${whatsAppNumber}?text=${encodeURIComponent('Hi Shebliss! I have a question about a product.')}`}
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Chat on WhatsApp"

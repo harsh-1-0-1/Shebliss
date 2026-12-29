@@ -563,7 +563,7 @@ class NewsletterSubscriber(Base):
 
 DEFAULT_RETURN_POLICY = (
     "Please record a clear, uncut opening (unboxing) video when you open your parcel. "
-    "For any return, replacement or damage claim, share this video with Shebliss on WhatsApp "
+    "For any return, replacement or damage claim, share this video with Shebliss Fashion on WhatsApp "
     "or by email within 48 hours of delivery. Requests without an opening video, or sent after "
     "48 hours, cannot be accepted."
 )
@@ -579,7 +579,7 @@ class StoreSettings(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
 
     # Store info
-    store_name: Mapped[str] = mapped_column(String(255), nullable=False, default="Shebliss")
+    store_name: Mapped[str] = mapped_column(String(255), nullable=False, default="Shebliss Fashion")
     support_email: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     support_phone: Mapped[str] = mapped_column(String(50), nullable=False, default="")
     warehouse_address: Mapped[str] = mapped_column(Text, nullable=False, default="")
@@ -601,7 +601,7 @@ class StoreSettings(Base):
     # Notifications
     notify_new_order: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notify_low_stock: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    low_stock_threshold: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+    low_stock_threshold: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     low_stock_email_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     low_stock_whatsapp_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     low_stock_alert_email: Mapped[str] = mapped_column(String(500), nullable=False, default="")

@@ -853,6 +853,7 @@ export interface AdminCounts {
   open_damage_claims: number;
   new_inquiries: number;
   pending_reviews: number;
+  low_stock_threshold: number;
   low_stock_products: number;
 }
 

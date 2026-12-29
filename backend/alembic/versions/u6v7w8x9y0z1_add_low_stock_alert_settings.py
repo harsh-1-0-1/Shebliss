@@ -18,7 +18,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    op.add_column("store_settings", sa.Column("low_stock_threshold", sa.Integer(), nullable=False, server_default="5"))
+    op.add_column("store_settings", sa.Column("low_stock_threshold", sa.Integer(), nullable=False, server_default="0"))
     op.add_column(
         "store_settings",
         sa.Column("low_stock_email_enabled", sa.Boolean(), nullable=False, server_default=sa.true()),

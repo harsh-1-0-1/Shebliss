@@ -22,7 +22,7 @@ export default function BlogListPage() {
 
   return (
     <div style={{ backgroundColor: '#F9F8F6' }}>
-      <title>Journal | Shebliss</title>
+      <title>Journal | Shebliss Fashion</title>
       {/* Header */}
       <div className="border-b border-[#EFECE6] py-12 sm:py-16 text-center px-4">
         <p className="text-[10px] font-bold tracking-[0.3em] uppercase text-[#C6A15E] mb-3">Journal</p>
@@ -31,7 +31,7 @@ export default function BlogListPage() {
           Stories & Style
         </h1>
         <p className="mt-3 text-[14px] text-[#767676] font-body max-w-md mx-auto">
-          Styling guides, care rituals and jewellery stories from the Shebliss atelier.
+          Styling guides, care rituals and jewellery stories from the Shebliss Fashion atelier.
         </p>
       </div>
 

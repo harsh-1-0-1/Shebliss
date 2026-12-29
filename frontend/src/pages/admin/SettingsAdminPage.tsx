@@ -109,7 +109,7 @@ function LowStockAlertsPanel({
             <div>
               <p className="text-xs font-semibold text-gray-800">Alert when stock is at or below</p>
               <p className="text-[10px] text-gray-400">
-                Also used for the low-stock filter in Inventory and the dashboard count. One alert is sent when stock first drops to this level, and another if it sells out.
+                0 means alert only when something sells out. Also used for the low-stock filters in Products and Inventory and the dashboard count.
               </p>
             </div>
             <input
@@ -287,10 +287,10 @@ function SettingsForm({
                   <input
                     value={form.support_phone}
                     onChange={(e) => set('support_phone', e.target.value)}
-                    placeholder="917083883105"
+                    placeholder="919876543210"
                     className={INPUT}
                   />
-                  <p className="text-[10px] text-gray-400 mt-1">E.164 without +, e.g. 917083883105</p>
+                  <p className="text-[10px] text-gray-400 mt-1">With country code, no +, e.g. 919876543210. Used for the WhatsApp chat button and links on your store.</p>
                 </div>
               </div>
               <div>

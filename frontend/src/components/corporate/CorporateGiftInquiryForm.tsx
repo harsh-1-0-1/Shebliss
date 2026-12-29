@@ -4,6 +4,7 @@ import { ArrowRight, Phone } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import toast from 'react-hot-toast';
 import { z } from 'zod';
+import { useWhatsAppNumber } from '@/components/layout/Navbar/navData';
 import { submitCorporateGiftInquiry } from '@/lib/corporateGifting';
 
 const inquirySchema = z.object({
@@ -33,6 +34,7 @@ const FIELDS: Array<{
 
 export default function CorporateGiftInquiryForm() {
   const [formError, setFormError] = useState('');
+  const phone = useWhatsAppNumber();
   const {
     register,
     handleSubmit,
@@ -88,13 +90,15 @@ export default function CorporateGiftInquiryForm() {
           <p className="mx-auto mt-3 max-w-lg text-sm leading-6 text-gray-600 sm:text-base">
             Fill out the form below &amp; our team will get in touch with you.
           </p>
-          <a
-            href="tel:+917083883105"
-            className="mt-4 inline-flex items-center gap-2 rounded-full bg-[#F2F8F1] px-4 py-2 text-sm font-semibold text-primary transition hover:bg-primary hover:text-white"
-          >
-            <Phone size={16} />
-            Call Us On : +91 7083883105
-          </a>
+          {phone && (
+            <a
+              href={`tel:+${phone}`}
+              className="mt-4 inline-flex items-center gap-2 rounded-full bg-[#F2F8F1] px-4 py-2 text-sm font-semibold text-primary transition hover:bg-primary hover:text-white"
+            >
+              <Phone size={16} />
+              Call Us On : +{phone}
+            </a>
+          )}
         </div>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>

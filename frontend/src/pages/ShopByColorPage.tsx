@@ -17,7 +17,7 @@ export default function ShopByColorPage() {
   return (
     <div className="min-h-screen" style={{ backgroundColor: '#F9F8F6' }}>
       {/* SEO — React 19 hoists these into <head> */}
-      <title>Shop by Color | Shebliss</title>
+      <title>Shop by Color | Shebliss Fashion</title>
       <meta
         name="description"
         content="Explore our jewellery collection by colour. Find emerald, ruby, rani pink, ivory and more."

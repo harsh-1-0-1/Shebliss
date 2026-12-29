@@ -25,7 +25,7 @@ import {
 import toast from 'react-hot-toast';
 import { useProduct, useProductRaw } from '@/hooks/useProducts';
 import { useCategoriesAdmin } from '@/hooks/useCategories';
-import { downloadCsv, fetchMatchingProductIds, useAdminProducts, useBulkProducts, useDeleteProduct, useSetProductActive } from '@/hooks/useAdmin';
+import { downloadCsv, fetchMatchingProductIds, useAdminCounts, useAdminProducts, useBulkProducts, useDeleteProduct, useSetProductActive } from '@/hooks/useAdmin';
 import type { ProductBulkActionName } from '@/hooks/useAdmin';
 import api from '@/lib/api';
 import { getApiErrorDetail } from '@/lib/apiError';
@@ -1798,12 +1798,13 @@ export default function ProductsAdminPage() {
   const [activeTab, setActiveTab] = useState<'all' | 'active' | 'inactive' | 'low_stock'>(() => (searchParams.get('low_stock') ? 'low_stock' : 'all'));
 
   const [categoryFilter, setCategoryFilter] = useState(() => searchParams.get('category') ?? '');
+  const lowStockLimit = useAdminCounts().data?.low_stock_threshold ?? 0;
 
   const { data, isLoading } = useAdminProducts({
     search: search || undefined,
     category_slug: categoryFilter || undefined,
     status: activeTab === 'active' || activeTab === 'inactive' ? activeTab : 'all',
-    max_stock: activeTab === 'low_stock' ? 5 : undefined,
+    max_stock: activeTab === 'low_stock' ? lowStockLimit : undefined,
     page,
     limit: 20,
   });
@@ -1825,7 +1826,7 @@ export default function ProductsAdminPage() {
     search: search || undefined,
     category_slug: categoryFilter || undefined,
     status: activeTab === 'active' || activeTab === 'inactive' ? activeTab : ('all' as const),
-    max_stock: activeTab === 'low_stock' ? 5 : undefined,
+    max_stock: activeTab === 'low_stock' ? lowStockLimit : undefined,
   };
 
   async function handleExport() {
@@ -1989,7 +1990,7 @@ export default function ProductsAdminPage() {
         </span>
       );
     }
-    if (qty <= 5) {
+    if (qty <= lowStockLimit) {
       return (
         <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 animate-pulse">
           <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />

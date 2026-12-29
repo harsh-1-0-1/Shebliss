@@ -44,7 +44,7 @@ export default function BlogDetailPage() {
 
   return (
     <article style={{ backgroundColor: '#F9F8F6' }}>
-      <title>{`${post.title} | Shebliss`}</title>
+      <title>{`${post.title} | Shebliss Fashion`}</title>
       {/* Hero image */}
       {post.cover_image_url && (
         <div className="w-full overflow-hidden" style={{ height: 'clamp(280px, 45vw, 520px)' }}>

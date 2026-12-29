@@ -15,7 +15,7 @@ import { fetchDiscountQuote, useDiscountQuote } from '@/hooks/useDiscounts';
 import type { DiscountLine } from '@/hooks/useDiscounts';
 import { useAuthStore } from '@/store/authStore';
 import { useCartStore } from '@/store/cartStore';
-import { APP_NAME } from '@/lib/branding';
+import { LOGO_TAGLINE, LOGO_WORDMARK } from '@/lib/branding';
 import { formatSelectedOptions } from '@/lib/variantDisplay';
 import OptimizedImage from '@/components/common/OptimizedImage';
 
@@ -695,12 +695,18 @@ export default function CheckoutPage() {
   return (
     <div className="min-h-screen text-gray-950" style={{ backgroundColor: '#F9F8F6' }}>
       <header className="border-b border-[#EFECE6] px-4 py-4 text-center lg:py-5" style={{ backgroundColor: '#F9F8F6' }}>
-        <Link to="/" className="inline-block">
+        <Link to="/" className="inline-flex flex-col items-center">
           <span
-            className="font-display text-2xl tracking-[0.12em] text-[#1A1A1A]"
+            className="font-display text-2xl leading-none tracking-[0.12em] text-[#1A1A1A]"
             style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontWeight: 600, letterSpacing: '0.12em' }}
           >
-            {APP_NAME.toUpperCase()}
+            {LOGO_WORDMARK.toUpperCase()}
+          </span>
+          <span
+            className="mt-1 text-[8px] uppercase tracking-[0.35em] text-[#767676]"
+            style={{ fontFamily: "'Poppins', sans-serif" }}
+          >
+            {LOGO_TAGLINE}
           </span>
         </Link>
       </header>

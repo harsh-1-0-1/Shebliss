@@ -1,6 +1,7 @@
 import { ArrowDown, Building2, CheckCircle2, Gift, Package, PackageCheck, ShieldCheck, Sparkles, Truck } from 'lucide-react';
 import CorporateGiftInquiryForm from '@/components/corporate/CorporateGiftInquiryForm';
 import { useBanners } from '@/hooks/useBanners';
+import { useWhatsAppNumber } from '@/components/layout/Navbar/navData';
 import OptimizedImage from '@/components/common/OptimizedImage';
 
 const TRUST_POINTS = [
@@ -27,6 +28,7 @@ const PROCESS = [
 
 export default function CorporateGiftingPage() {
   const { data: corporateBanners = [] } = useBanners('corporate_gifting');
+  const phone = useWhatsAppNumber();
   const bannerImages = corporateBanners.map((b) => b.image_url).filter((u): u is string => !!u);
   const heroImage = bannerImages[0];
   const secondaryImage = bannerImages[1] ?? bannerImages[0];
@@ -91,12 +93,14 @@ export default function CorporateGiftingPage() {
                 Enquire Now
                 <ArrowDown size={17} />
               </a>
-              <a
-                href="tel:+917083883105"
-                className="inline-flex items-center justify-center rounded-full bg-white px-7 py-3.5 text-sm font-bold text-primary shadow-sm ring-1 ring-primary-light/30 transition hover:-translate-y-0.5 hover:ring-primary"
-              >
-                Call +91 7083883105
-              </a>
+              {phone && (
+                <a
+                  href={`tel:+${phone}`}
+                  className="inline-flex items-center justify-center rounded-full bg-white px-7 py-3.5 text-sm font-bold text-primary shadow-sm ring-1 ring-primary-light/30 transition hover:-translate-y-0.5 hover:ring-primary"
+                >
+                  Call +{phone}
+                </a>
+              )}
             </div>
           </div>
 

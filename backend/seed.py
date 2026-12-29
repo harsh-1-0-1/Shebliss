@@ -302,7 +302,7 @@ BLOG_POSTS = [
 ]
 
 USERS = [
-    {"email": "admin@shebliss.com", "full_name": "Shebliss Admin", "is_admin": True, "password": "admin123"},
+    {"email": "admin@shebliss.com", "full_name": "Shebliss Fashion Admin", "is_admin": True, "password": "admin123"},
     {"email": "demo@shebliss.com", "full_name": "Demo User", "is_admin": False, "password": "demo123"},
 ]
 
@@ -319,7 +319,7 @@ TESTIMONIALS = [
     {
         "name": "Ananya Reddy",
         "rating": 5,
-        "quote": "Fast delivery and beautiful packaging. The jhumkas are exactly as shown — love Shebliss!",
+        "quote": "Fast delivery and beautiful packaging. The jhumkas are exactly as shown — love Shebliss Fashion!",
         "item_purchased": "Classic Kundan Jhumkas",
         "location": "Hyderabad",
         "is_verified": True,
@@ -572,7 +572,7 @@ async def seed(reset: bool = False, download: bool = True) -> None:
                 excerpt=post["excerpt"],
                 content=post["content"],
                 category=post["category"],
-                author_name="Shebliss Team",
+                author_name="Shebliss Fashion Team",
                 is_published=True,
                 published_at=now - timedelta(days=post["days_ago"]),
             )

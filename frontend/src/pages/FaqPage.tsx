@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { useFreeShippingThreshold } from '@/hooks/useFreeShippingThreshold';
+import { usePublicReturnPolicy } from '@/hooks/useSettings';
+import { useWhatsAppNumber } from '@/components/layout/Navbar/navData';
 import { Link } from 'react-router-dom';
 import { 
   ArrowLeft, 
@@ -28,7 +30,7 @@ const FAQ_DATA: FAQItem[] = [
   {
     id: 1,
     question: "What is this store?",
-    answer: "Shebliss is an online store for artificial jewellery — jhumkas, chokers, bridal sets, mangalsutras and more — crafted to feel heirloom and delivered right to your doorstep.",
+    answer: "Shebliss Fashion is an online store for artificial jewellery — jhumkas, chokers, bridal sets, mangalsutras and more — crafted to feel heirloom and delivered right to your doorstep.",
     category: "general"
   },
   {
@@ -106,6 +108,8 @@ export default function FaqPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<'all' | 'general' | 'shipping' | 'care' | 'orders'>('all');
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  const phone = useWhatsAppNumber();
+  const supportEmail = usePublicReturnPolicy().data?.support_email ?? '';
 
   // Filter FAQs based on search query and selected category
   const threshold = useFreeShippingThreshold();
@@ -255,20 +259,24 @@ export default function FaqPage() {
           </div>
           
           <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto shrink-0">
-            <a
-              href="mailto:support@mystore.example.com"
-              className="flex items-center justify-center gap-2 py-3 px-5 bg-white border border-gray-200 text-gray-750 text-xs sm:text-sm font-bold rounded-xl shadow-sm hover:bg-gray-50 transition"
-            >
-              <Mail size={16} className="text-primary" />
-              Email Us
-            </a>
-            <a
-              href="tel:+917083883105"
-              className="flex items-center justify-center gap-2 py-3 px-5 bg-primary text-white text-xs sm:text-sm font-bold rounded-xl shadow-md hover:bg-primary/95 transition"
-            >
-              <Phone size={16} />
-              Call Support
-            </a>
+            {supportEmail && (
+              <a
+                href={`mailto:${supportEmail}`}
+                className="flex items-center justify-center gap-2 py-3 px-5 bg-white border border-gray-200 text-gray-750 text-xs sm:text-sm font-bold rounded-xl shadow-sm hover:bg-gray-50 transition"
+              >
+                <Mail size={16} className="text-primary" />
+                Email Us
+              </a>
+            )}
+            {phone && (
+              <a
+                href={`tel:+${phone}`}
+                className="flex items-center justify-center gap-2 py-3 px-5 bg-primary text-white text-xs sm:text-sm font-bold rounded-xl shadow-md hover:bg-primary/95 transition"
+              >
+                <Phone size={16} />
+                Call Support
+              </a>
+            )}
           </div>
         </section>
 

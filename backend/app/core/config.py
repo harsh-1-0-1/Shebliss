@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     )
 
     # Branding: change these to your store name / version.
-    APP_NAME: str = "Shebliss"
+    APP_NAME: str = "Shebliss Fashion"
     APP_VERSION: str = "0.1.0"
     DEBUG: bool = False
     ENVIRONMENT: str = "development"
@@ -63,7 +63,7 @@ class Settings(BaseSettings):
     SMTP_USERNAME: str = ""
     SMTP_PASSWORD: str = ""
     SMTP_FROM_EMAIL: str = ""
-    SMTP_FROM_NAME: str = "Shebliss"
+    SMTP_FROM_NAME: str = "Shebliss Fashion"
     SMTP_USE_TLS: bool = True
     SMTP_USE_SSL: bool = False
     ADMIN_ORDER_EMAIL: str = ""
