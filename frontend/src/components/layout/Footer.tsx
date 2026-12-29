@@ -3,10 +3,10 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
-import { APP_NAME } from '@/lib/branding';
+import { APP_NAME, LOGO_TAGLINE, LOGO_WORDMARK } from '@/lib/branding';
 import { useAuthStore } from '@/store/authStore';
 import { useCategories } from '@/hooks/useCategories';
-import { categoryLink, sortByMenuOrder, WHATSAPP_NUMBER } from '@/components/layout/Navbar/navData';
+import { categoryLink, sortByMenuOrder, useWhatsAppNumber } from '@/components/layout/Navbar/navData';
 import { useMenu, usePolicyPages } from '@/hooks/useContent';
 
 const STATIC_COLUMNS = [
@@ -68,6 +68,7 @@ export default function Footer() {
   const collectionLinks = sortByMenuOrder(categories).slice(0, 6).map((c) => ({ label: c.name, to: categoryLink(c) }));
   const { data: footerMenu = [] } = useMenu('footer');
   const { data: policies = [] } = usePolicyPages();
+  const whatsAppNumber = useWhatsAppNumber();
   const defaultColumns = collectionLinks.length > 0
     ? [{ title: 'Collections', links: collectionLinks }, ...STATIC_COLUMNS]
     : STATIC_COLUMNS;
@@ -135,9 +136,9 @@ export default function Footer() {
           <div className="col-span-2 lg:col-span-1">
             <div className="mb-4">
               <span className="font-display text-2xl tracking-[0.1em] text-[#F9F8F6]" style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontWeight: 600 }}>
-                {APP_NAME.toUpperCase()}
+                {LOGO_WORDMARK.toUpperCase()}
               </span>
-              <p className="text-[10px] tracking-[0.3em] uppercase text-[#C6A15E] mt-0.5">Fine Artificial Jewellery</p>
+              <p className="text-[10px] tracking-[0.3em] uppercase text-[#C6A15E] mt-0.5">{LOGO_TAGLINE}</p>
             </div>
             <p className="text-sm text-white/50 leading-relaxed mb-6 max-w-xs">
               Handcrafted 18k gold plated & anti-tarnish statement jewellery — designed to feel heirloom.
@@ -172,11 +173,13 @@ export default function Footer() {
                         Track Order
                       </button>
                     </li>
-                    <li>
-                      <a href={`https://wa.me/${WHATSAPP_NUMBER}`} target="_blank" rel="noopener noreferrer" className="text-sm text-white/50 hover:text-white transition-colors">
-                        Contact Us on WhatsApp
-                      </a>
-                    </li>
+                    {whatsAppNumber && (
+                      <li>
+                        <a href={`https://wa.me/${whatsAppNumber}`} target="_blank" rel="noopener noreferrer" className="text-sm text-white/50 hover:text-white transition-colors">
+                          Contact Us on WhatsApp
+                        </a>
+                      </li>
+                    )}
                   </>
                 )}
               </ul>

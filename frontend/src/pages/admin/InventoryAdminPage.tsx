@@ -120,7 +120,7 @@ export default function InventoryAdminPage() {
   const [lowStock, setLowStock] = useState(false);
   const [page, setPage] = useState(1);
   const { data, isLoading, isFetching } = useInventory({ search: search.trim() || undefined, low_stock: lowStock, page });
-  const threshold = data?.low_stock_threshold ?? 5;
+  const threshold = data?.low_stock_threshold ?? 0;
 
   return (
     <div className="space-y-4">

@@ -31,7 +31,7 @@ class StoreSettingsOut(BaseModel):
     flat_shipping_rate: int
     notify_new_order: bool
     notify_low_stock: bool
-    low_stock_threshold: int = 5
+    low_stock_threshold: int = 0
     low_stock_email_enabled: bool = True
     low_stock_whatsapp_enabled: bool = True
     low_stock_alert_email: str = ""

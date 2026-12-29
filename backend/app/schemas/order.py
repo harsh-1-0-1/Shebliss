@@ -45,7 +45,7 @@ class RazorpayOrderData(BaseModel):
     order_id: str | None = None
     amount: int
     currency: str = "INR"
-    name: str = "Shebliss"
+    name: str = "Shebliss Fashion"
     description: str
     prefill: dict[str, str]
     notes: dict[str, str]

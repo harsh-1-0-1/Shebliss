@@ -1,5 +1,6 @@
 import { useCategories } from '@/hooks/useCategories';
 import { useMenu } from '@/hooks/useContent';
+import { usePublicReturnPolicy } from '@/hooks/useSettings';
 import type { MenuLink } from '@/hooks/useContent';
 import type { Banner, Category } from '@/types';
 
@@ -68,7 +69,11 @@ export function useNavItems(): NavItemDef[] {
   return headerMenu.length > 0 ? menuToNavItems(headerMenu) : buildNavItems(categories);
 }
 
-export const WHATSAPP_NUMBER = '917083883105';
+export function useWhatsAppNumber(): string {
+  const { data } = usePublicReturnPolicy();
+  const digits = (data?.support_phone ?? '').replace(/\D/g, '');
+  return digits.length === 10 ? `91${digits}` : digits;
+}
 
 export interface MobileCollection {
   label: string;

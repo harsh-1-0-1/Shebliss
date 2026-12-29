@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import OrderEvent, StoreSettings
 
 SETTINGS_ID = 1
-LOW_STOCK_THRESHOLD = 5
+LOW_STOCK_THRESHOLD = 0
 
 
 async def get_or_create_settings(db: AsyncSession) -> StoreSettings:

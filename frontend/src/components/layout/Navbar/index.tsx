@@ -16,9 +16,9 @@ import { useDebounce } from '@/hooks/useDebounce';
 import { useBanners } from '@/hooks/useBanners';
 import { useCategories } from '@/hooks/useCategories';
 import type { ProductListResponse } from '@/types';
-import { categoryLink, sortByMenuOrder, useNavItems, WHATSAPP_NUMBER } from './navData';
+import { categoryLink, sortByMenuOrder, useNavItems, useWhatsAppNumber } from './navData';
 import type { NavItemDef } from './navData';
-import { APP_NAME } from '@/lib/branding';
+import { LOGO_TAGLINE, LOGO_WORDMARK } from '@/lib/branding';
 import { useCurrencyStore } from '@/store/currencyStore';
 import OptimizedImage from '@/components/common/OptimizedImage';
 
@@ -30,13 +30,13 @@ function Logo({ onClick }: { onClick?: () => void }) {
         className="font-display text-[34px] sm:text-[40px] leading-none tracking-[0.12em] text-[#1A1A1A] group-hover:text-[#C6A15E] transition-colors duration-300"
         style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontWeight: 600 }}
       >
-        {APP_NAME.toUpperCase()}
+        {LOGO_WORDMARK.toUpperCase()}
       </span>
       <span
         className="text-[8px] tracking-[0.35em] uppercase text-[#767676] mt-0.5 font-body"
         style={{ fontFamily: "'Poppins', sans-serif" }}
       >
-        Fine Artificial Jewellery
+        {LOGO_TAGLINE}
       </span>
     </Link>
   );
@@ -64,6 +64,7 @@ export default function Navbar() {
   const { itemCount, openDrawer } = useCartStore();
   const wishlistCount = useWishlistStore((s) => s.items.length);
   const { format } = useCurrencyStore();
+  const whatsAppNumber = useWhatsAppNumber();
 
   const debouncedQuery = useDebounce(searchQuery, 300);
 
@@ -509,7 +510,7 @@ export default function Navbar() {
                   {[
                     { label: 'About Us', href: '/#about-us' },
                     { label: 'Track Order', href: '/orders' },
-                    { label: 'WhatsApp Support', href: `https://wa.me/${WHATSAPP_NUMBER}` },
+                    ...(whatsAppNumber ? [{ label: 'WhatsApp Support', href: `https://wa.me/${whatsAppNumber}` }] : []),
                     { label: 'Damage Replacement', href: '/damage-replacement' },
                     { label: 'FAQs', href: '/faqs' },
                   ].map((lk) => {

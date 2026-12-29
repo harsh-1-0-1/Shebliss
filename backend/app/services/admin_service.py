@@ -161,6 +161,7 @@ async def get_counts(db: AsyncSession) -> dict:
             db,
             select(func.count()).select_from(ProductReview).where(ProductReview.status == ReviewStatus.PENDING),
         ),
+        "low_stock_threshold": low_stock_threshold,
         "low_stock_products": await _count(
             db,
             select(func.count()).select_from(Product).where(

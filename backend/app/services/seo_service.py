@@ -17,9 +17,9 @@ DEFAULT_DESCRIPTION = (
 )
 
 STATIC_PAGES: dict[str, tuple[str, str]] = {
-    "/products": ("All Jewellery", "Browse the full Shebliss collection of artificial jewellery."),
+    "/products": ("All Jewellery", "Browse the full Shebliss Fashion collection of artificial jewellery."),
     "/shop-by-color": ("Shop by Color", "Find jewellery that matches your outfit, sorted by colour."),
-    "/blog": ("Journal", "Styling tips, jewellery guides and stories from Shebliss."),
+    "/blog": ("Journal", "Styling tips, jewellery guides and stories from Shebliss Fashion."),
     "/corporate-gifting": ("Corporate Gifting", "Jewellery gift boxes for teams, clients and events."),
     "/faqs": ("FAQs", "Answers about orders, shipping, returns and jewellery care."),
     "/damage-replacement": ("Damage Replacement", "Request a replacement for an item that arrived damaged."),

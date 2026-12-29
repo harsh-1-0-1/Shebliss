@@ -60,7 +60,7 @@ export default function ColourProductsPage() {
   return (
     <div className="min-h-screen" style={{ backgroundColor: '#F9F8F6' }}>
       {/* SEO — React 19 hoists into <head>. Indexable single-colour pages. */}
-      <title>{label} Jewellery | Shebliss</title>
+      <title>{label} Jewellery | Shebliss Fashion</title>
       <meta
         name="description"
         content={`Shop our collection of ${label.toLowerCase()} jewellery. Handpicked pieces in ${label.toLowerCase()} tones.`}

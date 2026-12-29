@@ -1,6 +1,10 @@
 export const LOGO_PATH = '/favicon.png';
 
-export const APP_NAME = 'Shebliss';
+export const APP_NAME = 'Shebliss Fashion';
+
+export const LOGO_WORDMARK = 'Shebliss';
+
+export const LOGO_TAGLINE = 'Fashion';
 
 // Branded "image unavailable" placeholder (SVG data URI). Used by product
 // image fallbacks when a product has no image or the image fails to load.
@@ -9,6 +13,6 @@ export const PLACEHOLDER_IMAGE =
 
 export const STORE_LEGAL = {
   countryOfOrigin: 'INDIA',
-  marketedBy: 'Shebliss Jewels, Address Line 1, Address Line 2, PIN',
-  manufacturedBy: 'Shebliss Jewels, Address Line 1, Address Line 2, PIN',
+  marketedBy: 'Shebliss Fashion, Address Line 1, Address Line 2, PIN',
+  manufacturedBy: 'Shebliss Fashion, Address Line 1, Address Line 2, PIN',
 } as const;

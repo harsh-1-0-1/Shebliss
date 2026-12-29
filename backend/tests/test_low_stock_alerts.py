@@ -32,6 +32,11 @@ def test_alerts_only_when_stock_crosses_threshold():
     assert stock_alert_service.crossed_levels(_order(_product(9), 1), 5) == []
 
 
+def test_default_limit_zero_alerts_only_when_sold_out():
+    assert stock_alert_service.crossed_levels(_order(_product(2), 1), 0) == []
+    assert [lv.qty for lv in stock_alert_service.crossed_levels(_order(_product(0), 2), 0)] == [0]
+
+
 def test_alerts_on_colour_and_size_options():
     variants = {
         "variant_groups": [
@@ -97,7 +102,7 @@ async def test_order_sends_low_stock_email_and_whatsapp(client: AsyncClient, mon
         json={"low_stock_alert_email": "owner@example.com", "low_stock_alert_whatsapp": "919876543210"},
         headers=_auth(admin),
     )
-    product = await _seed_product_and_category(client, admin, stock=7)
+    product = await _seed_product_and_category(client, admin, stock=3)
     token = await _register_user(client)
     address = await _seed_address(client, token)
     cart = await client.post(
@@ -115,6 +120,6 @@ async def test_order_sends_low_stock_email_and_whatsapp(client: AsyncClient, mon
     )
     assert resp.status_code == 201, resp.text
     assert sent["email"][0] == ["owner@example.com"]
-    assert sent["email"][1][0][2] == 4
+    assert sent["email"][1][0][2] == 0
     assert sent["whatsapp"][0] == "919876543210"
-    assert "4 left" in sent["whatsapp"][1]
+    assert "out of stock" in sent["whatsapp"][1]
