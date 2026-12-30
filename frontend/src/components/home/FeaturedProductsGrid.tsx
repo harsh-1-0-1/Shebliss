@@ -2,6 +2,10 @@ import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useProducts } from '@/hooks/useProducts';
+import { useCategories } from '@/hooks/useCategories';
+import { useHomeSections } from '@/hooks/useHomeSections';
+import { categoryUrl } from '@/lib/urls';
+import { findNewArrivalsCategory, isNewArrivalsSection, mergeNewArrivals } from '@/lib/newArrivals';
 import ProductCard from '@/components/product/ProductCard';
 import SkeletonCard from '@/components/ui/SkeletonCard';
 
@@ -17,6 +21,7 @@ export default function FeaturedProductsGrid() {
   const [activeTab, setActiveTab] = useState(0);
   const trackRef = useRef<HTMLDivElement>(null);
   const tab = TABS[activeTab];
+  const isNewTab = activeTab === 0;
 
   const { data, isLoading } = useProducts({
     sort_by: tab.sort || undefined,
@@ -24,7 +29,20 @@ export default function FeaturedProductsGrid() {
     limit: 10,
   });
 
-  const products = data?.items ?? [];
+  const { data: categories = [] } = useCategories();
+  const { data: sections = [] } = useHomeSections();
+  const newCategory = findNewArrivalsCategory(categories ?? []);
+  const { data: categoryData, isLoading: categoryLoading } = useProducts(
+    { category_slug: newCategory?.slug, sort_by: 'newest', limit: 20 },
+    { enabled: isNewTab && !!newCategory },
+  );
+  const pickedSection = sections.find(isNewArrivalsSection);
+
+  const products = isNewTab
+    ? mergeNewArrivals(pickedSection?.products ?? [], categoryData?.items ?? [], data?.items ?? [])
+    : data?.items ?? [];
+  const loading = isLoading || (isNewTab && !!newCategory && categoryLoading);
+  const viewAllHref = isNewTab && newCategory ? categoryUrl(newCategory.slug) : tab.href;
 
   const scrollByCards = (dir: number) => {
     const el = trackRef.current;
@@ -88,7 +106,7 @@ export default function FeaturedProductsGrid() {
         </div>
 
         {/* Slidable track */}
-        {isLoading ? (
+        {loading ? (
           <div className="flex gap-3 sm:gap-4 overflow-hidden">
             {Array.from({ length: 6 }).map((_, i) => (
               <div key={i} className="w-[44vw] sm:w-52 lg:w-56 xl:w-60 shrink-0">
@@ -116,7 +134,7 @@ export default function FeaturedProductsGrid() {
         {/* CTA */}
         <div className="mt-8 sm:mt-10 text-center">
           <Link
-            to={tab.href}
+            to={viewAllHref}
             className="inline-flex items-center gap-2 px-8 py-3.5 border border-[#1A1A1A] text-[12px] font-semibold tracking-[0.18em] uppercase text-[#1A1A1A] hover:bg-[#1A1A1A] hover:text-[#F9F8F6] transition-colors duration-300 group/btn"
           >
             View all {tab.label}

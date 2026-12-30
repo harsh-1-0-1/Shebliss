@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useHomeSections } from '@/hooks/useHomeSections';
 import ProductCard from '@/components/product/ProductCard';
+import { isNewArrivalsSection } from '@/lib/newArrivals';
 import type { HomeSection } from '@/types';
 
 function SectionRow({ section }: { section: HomeSection }) {
@@ -67,7 +68,7 @@ export default function HomeSections() {
   const { data: sections = [] } = useHomeSections();
   return (
     <>
-      {sections.map((section) => (
+      {sections.filter((section) => !isNewArrivalsSection(section)).map((section) => (
         <SectionRow key={section.id} section={section} />
       ))}
     </>

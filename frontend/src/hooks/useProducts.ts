@@ -14,9 +14,10 @@ interface ProductFilters {
   colors?: string;
 }
 
-export function useProducts(filters: ProductFilters = {}) {
+export function useProducts(filters: ProductFilters = {}, options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: ['products', filters],
+    enabled: options.enabled ?? true,
     queryFn: async () => {
       const params = Object.fromEntries(
         Object.entries(filters).filter(([, v]) => v !== undefined && v !== ''),
