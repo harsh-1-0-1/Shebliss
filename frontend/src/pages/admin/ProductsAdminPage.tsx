@@ -645,7 +645,7 @@ function ProductModal({ onClose, editProduct }: { onClose: () => void; editProdu
         // Patch every cached products-list page that contains this product so
         // the admin list reflects the new stock/images without waiting for a refetch
         qc.setQueriesData<ProductListResponse>({ queryKey: ['products'] }, (old) => {
-          if (!old) return old;
+          if (!Array.isArray(old?.items)) return old;
           return {
             ...old,
             items: old.items.map((p) => (p.id === updatedProduct.id ? updatedProduct : p)),
