@@ -5,6 +5,7 @@ import { ZoomableImage, ImageLightbox } from '@/components/product/ImageZoom';
 import OptimizedImage from '@/components/common/OptimizedImage';
 import toast from 'react-hot-toast';
 import { useProduct, useProducts } from '@/hooks/useProducts';
+import { metaContents, trackMeta } from '@/lib/metaPixel';
 import { useCategories } from '@/hooks/useCategories';
 import { useProductReviews } from '@/hooks/useReviews';
 import { useCartStore } from '@/store/cartStore';
@@ -551,6 +552,16 @@ export default function ProductDetailPage() {
   useEffect(() => {
     isInitialized.current = false;
   }, [slug]);
+
+  useEffect(() => {
+    if (!product) return;
+    trackMeta('ViewContent', {
+      ...metaContents([{ product_id: product.id, quantity: 1, unit_price: Number(product.price ?? 0) }]),
+      content_name: product.name,
+      value: Number(product.price ?? 0),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [product?.id]);
 
   const [mobileCtaEl, setMobileCtaEl] = useState<HTMLDivElement | null>(null);
   const [mobileCtaInView, setMobileCtaInView] = useState(false);

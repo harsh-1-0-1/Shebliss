@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { usePublicIntegrations } from '@/hooks/useContent';
+import { flushMetaQueue } from '@/lib/metaPixel';
 
 const GA4 = /^G-[A-Z0-9]{4,20}$/;
 const GTM = /^GTM-[A-Z0-9]{4,12}$/;
@@ -84,7 +85,9 @@ export default function SiteIntegrations() {
 
   useEffect(() => {
     const w = window as Win;
-    if (w.fbq) w.fbq('track', 'PageView');
+    if (!w.fbq) return;
+    w.fbq('track', 'PageView');
+    flushMetaQueue();
   }, [pathname, data]);
 
   return null;

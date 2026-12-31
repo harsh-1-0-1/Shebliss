@@ -17,6 +17,7 @@ import { useAuthStore } from '@/store/authStore';
 import { useCartStore } from '@/store/cartStore';
 import { LOGO_TAGLINE, LOGO_WORDMARK } from '@/lib/branding';
 import { formatSelectedOptions } from '@/lib/variantDisplay';
+import { metaContents, trackMeta } from '@/lib/metaPixel';
 import OptimizedImage from '@/components/common/OptimizedImage';
 
 declare global {
@@ -447,6 +448,18 @@ export default function CheckoutPage() {
     firstInputRef.current?.focus();
   }, []);
 
+  const checkoutTrackedRef = useRef(false);
+  useEffect(() => {
+    if (checkoutTrackedRef.current || items.length === 0) return;
+    checkoutTrackedRef.current = true;
+    trackMeta('InitiateCheckout', { ...metaContents(items), value: subtotal });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items.length]);
+
+  function trackPurchase(orderId: number) {
+    trackMeta('Purchase', { ...metaContents(items), value: total }, `order-${orderId}`);
+  }
+
   useEffect(() => {
     if (orderPlacedRef.current) return;
     if (isBuyNow && !directSession) navigate('/cart', { replace: true });
@@ -560,6 +573,7 @@ export default function CheckoutPage() {
       theme: { color: '#a34a2f' },
       handler: () => {
         orderPlacedRef.current = true;
+        trackPurchase(response.order_id);
         clearDirectCheckoutSession();
         if (!isBuyNow) cart.clearLocal();
         toast.success(paymentMethod === 'cod' ? 'Advance paid. Your COD order is confirmed' : 'Payment completed');
@@ -577,6 +591,7 @@ export default function CheckoutPage() {
 
   function completeCodOrder(orderId: number) {
     orderPlacedRef.current = true;
+    trackPurchase(orderId);
     clearDirectCheckoutSession();
     if (!isBuyNow) cart.clearLocal();
     toast.success('COD order placed successfully');
