@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import api from '@/lib/api';
 import type { Cart, CartItem, Product } from '@/types';
+import { metaContents, trackMeta } from '@/lib/metaPixel';
 
 const CART_SESSION_KEY = 'cart_session_id';
 const pendingRemovals = new Set<number>();
@@ -85,6 +86,16 @@ export const useCartStore = create<CartState>((set, get) => ({
       selected_options: selectedOptions,
     });
     persistGuestSession(data);
+    const optionsKey = JSON.stringify(selectedOptions ?? null);
+    const line =
+      data.items.find((i) => i.product_id === productId && JSON.stringify(i.selected_options ?? null) === optionsKey) ??
+      data.items.find((i) => i.product_id === productId);
+    const unitPrice = Number(line?.unit_price ?? product?.price ?? 0);
+    trackMeta('AddToCart', {
+      ...metaContents([{ product_id: productId, quantity, unit_price: unitPrice }]),
+      content_name: product?.name ?? line?.product.name,
+      value: unitPrice * quantity,
+    });
     set({
       ...applyCart(data),
       isDrawerOpen: true,
